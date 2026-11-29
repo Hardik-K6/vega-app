@@ -10,7 +10,9 @@ command -v pod >/dev/null
 npm run ios:check
 npm run build:sandbox
 npx tsc --project tsconfig.ios.json
-npx react-native-bootsplash generate assets/bootsplash/logo@3x.png --project-type=expo --platforms=ios --background=000000 --logo-width=200 --assets-output=assets/bootsplash
+mkdir -p artifacts/ios
+cp assets/bootsplash/logo@3x.png artifacts/ios/splash-source.png
+npx react-native-bootsplash generate artifacts/ios/splash-source.png --project-type=expo --platforms=ios --background=000000 --logo-width=200 --assets-output=assets/bootsplash
 test -d assets/bootsplash/ios
 npx expo export --platform ios --output-dir dist-ios
 npx expo prebuild --platform ios --clean --no-install
