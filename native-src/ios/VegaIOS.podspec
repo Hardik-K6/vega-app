@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.license = { :type => 'PolyForm-Noncommercial-1.0.0', :file => '../../LICENSE' }
   s.author = 'Vega contributors'
   s.source = { :git => 'https://github.com/vega-org/vega-app.git' }
-  s.platform = :ios, '16.0'
+  s.platform = :ios, '16.4'
   s.swift_version = '5.0'
   s.source_files = '*.{swift,h,m}'
   s.public_header_files = 'VegaOrientation.h'

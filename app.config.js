@@ -121,7 +121,7 @@ module.exports = () => {
             debug: {minifyEnabled: false, debuggable: true},
           },
         },
-        ios: {deploymentTarget: '16.0', ...(hasIosGooglePlist ? {useFrameworks: 'static'} : {})},
+        ios: {deploymentTarget: '16.4', ...(hasIosGooglePlist ? {useFrameworks: 'static'} : {})},
       },
     ],
 

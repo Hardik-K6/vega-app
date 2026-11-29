@@ -57,4 +57,4 @@ npm run ios:prebuild                     # Regenerates native iOS project
 npm run ios                             # Local simulator/device development build
 ```
 
-The iOS minimum deployment target is configured as 16.0; dependency and SDK compatibility must be confirmed by the first Xcode build. `react-native-video` and other upstream patches remain in place, so the original lockfile and postinstall patches are required.
+The iOS minimum deployment target is configured as 16.4; dependency and SDK compatibility must be confirmed by the first Xcode build. `react-native-video` and other upstream patches remain in place, so the original lockfile and postinstall patches are required.
