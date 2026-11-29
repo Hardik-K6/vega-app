@@ -3379,7 +3379,6 @@ const Player = ({route}: Props): React.JSX.Element => {
     } finally { decoderSwitchBusyRef.current = false; }
   };
   const toolbarControls: PlayerControl[] = [
-    {id: 'airplay', title: 'AirPlay', label: 'AirPlay', icon: 'cast', visible: Platform.OS === 'ios', onPress: () => NativeModules.VegaIOS.showAirPlay()},
     {
       id: 'decoder', title: 'Video decoder', icon: 'memory',
       iconText: decoderMode === 'hardware' ? 'HW' : 'SW',
