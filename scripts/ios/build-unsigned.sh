@@ -34,6 +34,16 @@ package_dir=$(mktemp -d)
 trap 'rm -rf "$package_dir"' EXIT
 mkdir -p "$package_dir/Payload"
 cp -R "$app" "$package_dir/Payload/"
+source_commit=$(git rev-parse HEAD)
+expected_version=$(node -p "require('./package.json').version")
+if [[ -n "${VEGA_NIGHTLY_DATE:-}" ]]; then expected_version="$expected_version-nightly.$VEGA_NIGHTLY_DATE"; fi
+artifact_args=(--commit "$source_commit" --bundle-id "${IOS_BUNDLE_IDENTIFIER:-org.vega.ios}" --version "$expected_version")
+# Stamp the unsigned copy, then verify the actual packaged bytes before delivery.
+python3 scripts/ios/verify-artifact.py stamp "$package_dir/Payload/$(basename "$app")" \
+  "${artifact_args[@]}" --report artifacts/ios/artifact-preflight.json
 ditto -c -k --sequesterRsrc --keepParent "$package_dir/Payload" artifacts/ios/Vega-iOS-unsigned.ipa
+python3 scripts/ios/verify-artifact.py verify artifacts/ios/Vega-iOS-unsigned.ipa \
+  "${artifact_args[@]}" --report artifacts/ios/artifact-verification.json
 shasum -a 256 artifacts/ios/Vega-iOS-unsigned.ipa > artifacts/ios/SHA256SUMS.txt
 echo 'Created artifacts/ios/Vega-iOS-unsigned.ipa. Sign it before installation.'
+

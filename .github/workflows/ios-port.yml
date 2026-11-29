@@ -42,6 +42,8 @@ jobs:
           GIT_CONFIG_KEY_0: 'url.https://github.com/.insteadOf'
           GIT_CONFIG_VALUE_0: 'ssh://git@github.com/'
         run: npm ci --no-audit --no-fund
+      - name: Test IPA regression checks
+        run: python3 scripts/ios/test-artifact.py
       - name: Verify and archive unsigned iOS app
         shell: bash
         run: |
@@ -58,5 +60,7 @@ jobs:
             artifacts/ios/*.ipa
             artifacts/ios/*.txt
             artifacts/ios/*.log
+            artifacts/ios/*.json
             artifacts/ios/*.xcresult
           retention-days: 14
+
