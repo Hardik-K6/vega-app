@@ -418,6 +418,10 @@ const About = ({navigation}: any) => {
         </View>
 
         <SettingsSection title="App">
+          {Platform.OS === 'ios' && <SettingsRow title="Playback components"
+            description="AetherEngine 7.77.0 · LGPL-3.0; FFmpeg · LGPL; libdovi and Anime4K · MIT"
+            icon="file-document-outline" onPress={() => Linking.openURL('https://github.com/Hardik-K6/vega-app/tree/ios-port/licenses')} />}
+
           <SettingsRow
             title="Version"
             description={`Vega ${Application.nativeApplicationVersion || ''}`}

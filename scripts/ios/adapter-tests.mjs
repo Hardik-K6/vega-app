@@ -83,7 +83,7 @@ test('Header-dependent streams fail explicitly instead of launching a broken ext
 test('External-app cancellation returns false and does not open anything',async()=>{choice='ask';opened=undefined;assert.equal(await external.openExternalApp('player','https://example.test/movie',null),false);assert.equal(opened,undefined);});
 test('Local video export opens the native share sheet',async()=>{await external.openExternalApp('player','file:///documents/a.mp4',null);assert.equal(shareCount,1);});
 const manifest=revision=>({schemaVersion:1,deviceId:'phone',revision,generatedAt:revision,downloads:{},history:{},watchlist:{},tombstones:{}});
-const sync=await load('src/lib/sync/mobileManifestStorage.ios.ts',{'@dr.pogodin/react-native-fs':fs,'../../platform/iosFiles':{iosFiles:()=>({writeText:fs.writeFile,restoreAccess:async path=>path.replace('/old','/documents')})},'../storage':{settingsStorage:{isSyncEnabled:()=>true}}});
+const sync=await load('src/lib/sync/mobileManifestStorage.ios.ts',{'@dr.pogodin/react-native-fs':fs,'../../platform/iosFiles':{iosFiles:()=>({writeText:fs.writeFile,restoreAccess:async path=>path.replace('/old','/documents')}),ensureIOSDownloadPath:async path=>path.replace('/old','/documents')},'../storage':{settingsStorage:{isSyncEnabled:()=>true}}});
 const syncLocation={type:'path',path:'/old/Downloads'};
 test('Folder sync restores its bookmark and rewrites one device manifest',async()=>{disk.clear();disk.set('/documents/Downloads',null);for(let i=1;i<=3;i++)assert.equal(await sync.writeMobileSyncManifest(syncLocation,manifest(i)),true);const data=await sync.readMobileSyncManifests(syncLocation);assert.equal(data.length,1);assert.equal(data[0].revision,3);assert.equal([...disk.keys()].filter(k=>k.endsWith('.pending')).length,0);});
 test('Sync ownership conflicts preserve the previous device manifest',async()=>{assert.equal(await sync.writeMobileSyncManifest(syncLocation,manifest(9),()=>false),false);assert.equal((await sync.readMobileSyncManifests(syncLocation))[0].revision,3);});
@@ -92,6 +92,36 @@ let incoming='';
 const linkMock={Linking:{getInitialURL:async()=>incoming,addEventListener:()=>({remove(){}})}};
 const source=await load('src/lib/services/sourceIntent.ios.ts',{'react-native':linkMock});
 test('Source deep links accept HTTP repositories and reject executable schemes',async()=>{incoming='vega://source?url='+encodeURIComponent('https://example.test/source.json');assert.equal((await source.getInitialSourceIntent()).url,'https://example.test/source.json');incoming='vega://source?url=javascript:alert(1)';assert.equal(await source.getInitialSourceIntent(),null);});
+
+const errors = await load('src/lib/player/playbackErrorRetry.ts');
+test('iOS format errors retain native code, domain and reason in copied diagnostics', async () => {
+  const event={error:{code:-11828,domain:'AVFoundationErrorDomain',localizedDescription:'Cannot Open',localizedFailureReason:'This media format is not supported.'}};
+  const result=errors.formatPlaybackErrorDetails(event,{streamTitle:'CF Storage',decoderMode:'Automatic (iOS)'});
+  assert.equal(errors.getPlaybackErrorCode(event),-11828);
+  assert.equal(result.title,'Unsupported Stream Format');
+  assert.equal(result.isNetwork,false);
+  for(const text of ['-11828','AVFoundationErrorDomain','Cannot Open','This media format is not supported.']) assert.ok(result.rawMessage.includes(text));
+});
+test('Native network errors and Android Media3 errors keep distinct retry policies', async () => {
+  assert.equal(errors.isNetworkPlaybackError({error:{domain:'NSURLErrorDomain',code:-1001}}),true);
+  assert.equal(errors.isNetworkPlaybackError({error:{domain:'NSURLErrorDomain',code:-1200}}),false);
+  assert.equal(errors.getPlaybackErrorCode({error:{errorCode:'22001'}}),2001);
+  assert.equal(errors.isNetworkPlaybackError({error:{errorCode:'22001'}}),true);
+});
+const iosPaths = await load('src/platform/iosFiles.ts', {'@dr.pogodin/react-native-fs':fs,
+  'react-native':{NativeModules:{VegaIOS:{restoreAccess:async p=>p.replace('/old','/documents')}}}});
+test('Fresh installs create default Downloads before a read, including re-rooted paths', async () => {
+  disk.clear();
+  assert.equal(await iosPaths.ensureIOSDownloadPath('/old/Downloads'),'/documents/Downloads');
+  assert.equal(await fs.exists('/documents/Downloads'),true);
+  await fs.writeFile('/documents/Downloads/keep.mkv','keep');
+  await iosPaths.ensureIOSDownloadPath('/documents/Downloads');
+  assert.equal(await fs.readFile('/documents/Downloads/keep.mkv'),'keep');
+});
+test('Missing user-selected folders are never silently recreated', async () => {
+  await iosPaths.ensureIOSDownloadPath('/external/Downloads');
+  assert.equal(await fs.exists('/external/Downloads'),false);
+});
 let count=0;
 for(const [name,fn] of tests){try{await fn();count++;console.log(`PASS ${name}`);}catch(error){console.error(`FAIL ${name}`,error);process.exitCode=1;}}
 console.log(`${count}/${tests.length} adapter tests passed. Native modules are mocked; this is not an iPhone test.`);

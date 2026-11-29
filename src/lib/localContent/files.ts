@@ -1,4 +1,4 @@
-import {iosFiles} from '../../platform/iosFiles';
+import {iosFiles, ensureIOSDownloadPath} from '../../platform/iosFiles';
 import {NativeModules, Platform} from 'react-native';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -44,7 +44,7 @@ export async function listLocalFolder(uri: string): Promise<LocalEntry[]> {
       throw new Error('Folder imports require the updated Android build.');
     return module.listDirectory(uri);
   }
-  if (Platform.OS === 'ios') uri = await iosFiles().restoreAccess(uri);
+  if (Platform.OS === 'ios') uri = await ensureIOSDownloadPath(uri);
   return (await RNFS.readDir(uri.replace(/^file:\/\//, ''))).map(entry => ({
     uri: `file://${entry.path}`,
     name: entry.name,

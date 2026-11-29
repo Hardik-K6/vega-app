@@ -81,7 +81,11 @@ const flushRepeats = () => {
 
 const record = (level: number, args: unknown[]) => {
   if (!VegaLog) return;
-  let message = args.map(formatArg).join(' ');
+  let message = args.map(formatArg).join(' ')
+    .replace(/https?:\/\/[^\s"'<>]+/gi, value => {
+      try { return new URL(value).origin + '/[redacted]'; } catch { return '[redacted URL]'; }
+    })
+    .replace(/("(?:authorization|cookie|set-cookie|token|password)"\s*:\s*")[^"]*/gi, '$1[redacted]');
   if (NOISE.some(text => message.includes(text))) return;
   if (message === lastMessage && level === lastLevel) {
     repeats++;

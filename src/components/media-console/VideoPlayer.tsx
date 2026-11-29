@@ -17,7 +17,8 @@ import {Toast} from '../../platform/feedback';
 import {settingsStorage} from '../../lib/storage';
 import {useFocusEffect} from '@react-navigation/native';
 import * as Brightness from 'expo-brightness';
-import Video, {
+import NativeVideo from './NativeVideo';
+import {
   OnLoadData,
   OnLoadStartData,
   OnProgressData,
@@ -51,7 +52,7 @@ import Animated, {
 
 const volumeWidth = 150;
 const iconOffset = 0;
-const AnimatedVideo = Animated.createAnimatedComponent(Video);
+const AnimatedVideo = Animated.createAnimatedComponent(NativeVideo);
 
 const AnimatedVideoPlayer = (
   props: WithRequiredProperty<VideoPlayerProps, 'animations'>,

@@ -1964,7 +1964,7 @@ const Player = ({route}: Props): React.JSX.Element => {
 
   const handleVideoError = useCallback(
     (e: any) => {
-      console.log('PlayerError', e);
+      console.error('PlayerError', e);
 
       if (route.params.localContent) {
         Toast.show(isContainerParsingError(e)
@@ -2007,7 +2007,7 @@ const Player = ({route}: Props): React.JSX.Element => {
       if (!isNetworkPlaybackError(e)) {
         setPlaybackError(
           formatPlaybackErrorDetails(e, {
-            decoderMode: decoderModeRef.current,
+            decoderMode: Platform.OS === 'ios' ? 'Automatic (iOS)' : decoderModeRef.current,
             streamTitle: stream?.server,
           }),
         );
@@ -2058,7 +2058,7 @@ const Player = ({route}: Props): React.JSX.Element => {
               if (!switchToNextStreamRef.current()) {
                 setPlaybackError({
                   ...formatPlaybackErrorDetails(e, {
-                    decoderMode: decoderModeRef.current,
+                    decoderMode: Platform.OS === 'ios' ? 'Automatic (iOS)' : decoderModeRef.current,
                     streamTitle: stream?.server,
                     exhaustedServers: true,
                   }),
@@ -2080,7 +2080,7 @@ const Player = ({route}: Props): React.JSX.Element => {
       if (!switchToNextStream()) {
         setPlaybackError({
           ...formatPlaybackErrorDetails(e, {
-            decoderMode: decoderModeRef.current,
+            decoderMode: Platform.OS === 'ios' ? 'Automatic (iOS)' : decoderModeRef.current,
             streamTitle: stream?.server,
             exhaustedServers: true,
           }),
@@ -3146,6 +3146,7 @@ const Player = ({route}: Props): React.JSX.Element => {
         shouldCache: !selectedStream?.drm,
         ...(selectedStream?.type === 'm3u8' && {type: 'm3u8'}),
         ...(selectedStream?.type === 'mpd' && {type: 'mpd'}),
+        ...(Platform.OS === 'ios' && selectedStream?.type && {type: selectedStream.type}),
         headers: selectedStream?.headers,
         drm: getStreamDrm(selectedStream?.drm),
         metadata: {

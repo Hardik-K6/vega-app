@@ -14,3 +14,12 @@ export const iosFiles = (): IOSFiles => {
   return NativeModules.VegaIOS as IOSFiles;
 };
 export const iosDownloadFolder = () => ({type: 'path' as const, path: `${RNFS.DocumentDirectoryPath}/Downloads`, label: 'On My iPhone / Vega / Downloads'});
+
+/** Only recreate our own default directory; a missing user-picked folder needs reselection. */
+export const ensureIOSDownloadPath = async (path: string): Promise<string> => {
+  const restored = await iosFiles().restoreAccess(path);
+  if (restored === iosDownloadFolder().path && !(await RNFS.exists(restored))) {
+    await RNFS.mkdir(restored);
+  }
+  return restored;
+};

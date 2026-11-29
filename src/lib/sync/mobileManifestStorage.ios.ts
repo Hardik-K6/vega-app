@@ -1,5 +1,5 @@
 import * as RNFS from '@dr.pogodin/react-native-fs';
-import {iosFiles} from '../../platform/iosFiles';
+import {iosFiles, ensureIOSDownloadPath} from '../../platform/iosFiles';
 import {settingsStorage} from '../storage';
 import type {PathDownloadLocation} from '../downloadLocation';
 import {
@@ -26,7 +26,7 @@ const createDocument = async (parent: string, name: string, directory: boolean):
   else if (!(await RNFS.exists(path))) await RNFS.writeFile(path, '', 'utf8');
   return path;
 };
-const rootPath = (location: PathDownloadLocation) => iosFiles().restoreAccess(location.path);
+const rootPath = (location: PathDownloadLocation) => ensureIOSDownloadPath(location.path);
 
 const normalizeName = (name: string) =>
   name

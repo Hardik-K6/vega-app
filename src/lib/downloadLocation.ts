@@ -1,4 +1,4 @@
-import {iosFiles, iosDownloadFolder} from '../platform/iosFiles';
+import {iosFiles, iosDownloadFolder, ensureIOSDownloadPath} from '../platform/iosFiles';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import * as FileSystem from 'expo-file-system/legacy';
 import {NativeModules, Platform} from 'react-native';
@@ -248,7 +248,10 @@ export const validateDownloadLocationAccess = async (
         (!Platform.isTV || location.path !== getTVDefaultDownloadLocation().path)) {
       return false;
     }
-    if (Platform.OS === 'ios') location.path = await iosFiles().restoreAccess(location.path);
+    if (Platform.OS === 'ios') {
+      location.path = await ensureIOSDownloadPath(location.path);
+      return await RNFS.exists(location.path);
+    }
     if (!(await RNFS.exists(location.path))) {
       await RNFS.mkdir(location.path);
     }
@@ -342,7 +345,8 @@ export const findDownloadedFileByBaseName = async (
   }
   try {
     if (location.type === 'path') {
-      const files = await RNFS.readDir(location.path);
+      const directory = Platform.OS === 'ios' ? await ensureIOSDownloadPath(location.path) : location.path;
+      const files = await RNFS.readDir(directory);
 
       const file = files.find(fileItem =>
         isLegacyDownloadName(fileItem.name, fileName, extensions),

@@ -1,3 +1,5 @@
+> New playback implementation: see `IOS_PLAYBACK_FIX.md` for the AetherEngine integration, native HDR/Dolby Vision scope, limitations and pending device checks. The build-7 results below describe the previous player.
+
 # Vega iOS port — implementation candidate
 
 **An unsigned iPhone IPA has been archived successfully. It is not a signed, device-tested or feature-complete release.**

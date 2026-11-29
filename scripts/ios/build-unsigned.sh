@@ -24,6 +24,7 @@ test -f ios/Podfile
 fi
 if [[ "$stage" == all || "$stage" == pods ]]; then
 (cd ios && pod install)
+ruby scripts/ios/link-playback.rb
 fi
 if [[ "$stage" == all || "$stage" == archive ]]; then
 mkdir -p artifacts/ios
@@ -38,6 +39,9 @@ xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
   | tee artifacts/ios/xcodebuild.log
 app=$(find artifacts/ios/Vega.xcarchive/Products/Applications -maxdepth 1 -name '*.app' -print -quit)
 if [[ -z "$app" ]]; then echo 'Archive contains no application.' >&2; exit 1; fi
+python3 scripts/ios/verify-playback.py "$app"
+resolved=$(find ios -path '*/swiftpm/Package.resolved' -print -quit)
+if [[ -n "$resolved" ]]; then cp "$resolved" artifacts/ios/Package.resolved; fi
 package_dir=$(mktemp -d)
 trap 'rm -rf "$package_dir"' EXIT
 mkdir -p "$package_dir/Payload"
