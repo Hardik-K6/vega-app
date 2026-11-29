@@ -47,6 +47,18 @@ final class VegaIOS: NSObject, UIDocumentPickerDelegate {
       presenter.present(picker, animated: true)
     }
   }
+  @objc func pickVideo(_ resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
+    DispatchQueue.main.async {
+      guard self.pickerResolve == nil, let presenter = Self.presenter() else { reject("PICKER_BUSY", "Another file picker is open", nil); return }
+      self.pickerResolve = resolve; self.pickerReject = reject; self.exporting = false
+      // Open in place: retaining the security scope and bookmark avoids copying
+      // multi-gigabyte files into temporary app storage just to play them.
+      let types: [UTType] = [.movie, .video, .audio, UTType(filenameExtension: "mkv") ?? .data, UTType(filenameExtension: "webm") ?? .data]
+      let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
+      picker.delegate = self; picker.allowsMultipleSelection = false
+      presenter.present(picker, animated: true)
+    }
+  }
   @objc func restoreAccess(_ path: String, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
     DispatchQueue.main.async {
       let raw = path.hasPrefix("file://") ? URL(string: path)?.path ?? path : path
@@ -79,16 +91,21 @@ final class VegaIOS: NSObject, UIDocumentPickerDelegate {
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     if exporting { finishPicker(true); return }
     guard let url = urls.first else { finishPicker(NSNull()); return }
-    guard url.startAccessingSecurityScopedResource() else { pickerReject?("FOLDER_ACCESS", "Cannot access this folder. Select another folder.", nil); finishPicker(nil); return }
+    let granted = url.startAccessingSecurityScopedResource()
+    let ownFile = url.standardizedFileURL.path.hasPrefix(NSHomeDirectory() + "/") && FileManager.default.isReadableFile(atPath: url.path)
+    guard granted || ownFile else { pickerReject?("FILE_ACCESS", "Cannot access this item. Select it again in Files.", nil); finishPicker(nil); return }
     do {
       let data = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
       var saved = UserDefaults.standard.dictionary(forKey: bookmarkKey) as? [String: Data] ?? [:]
       saved[url.path] = data; UserDefaults.standard.set(saved, forKey: bookmarkKey)
-      if let prior = scopes[url.path] { prior.stopAccessingSecurityScopedResource() }
-      scopes[url.path] = url
+      if granted {
+        if let prior = scopes[url.path] { prior.stopAccessingSecurityScopedResource() }
+        scopes[url.path] = url
+      }
       finishPicker(["path": url.path, "uri": url.absoluteString, "name": url.lastPathComponent])
     } catch {
-      url.stopAccessingSecurityScopedResource(); pickerReject?("BOOKMARK_FAILED", error.localizedDescription, error); finishPicker(nil)
+      if granted { url.stopAccessingSecurityScopedResource() }
+      pickerReject?("BOOKMARK_FAILED", error.localizedDescription, error); finishPicker(nil)
     }
   }
   func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { if exporting { finishPicker(false) } else { finishPicker(NSNull()) } }

@@ -3,6 +3,7 @@ import * as RNFS from '@dr.pogodin/react-native-fs';
 
 type Folder = {path: string; uri: string; name: string};
 type IOSFiles = {
+  pickVideo(): Promise<Folder | null>;
   pickFolder(): Promise<Folder | null>;
   restoreAccess(path: string): Promise<string>;
   exportText(name: string, text: string): Promise<boolean>;

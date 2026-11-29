@@ -159,3 +159,23 @@ test('source identity changes for credentials, but not subtitle, metadata or buf
   expect(canTryContainerCompatibility(1, undefined, formatError)).toBe(false);
   expect(DeviceEventEmitter.emit).not.toHaveBeenCalled();
 });
+
+
+test('a transparent Android subtitle background never suppresses native iOS captions', async () => {
+  await mount({subtitleStyle: {opacity: 0, fontSize: 22}});
+  expect(host().props.subtitleStyle).toEqual({opacity: 1});
+});
+
+
+test('disposed compatibility sessions ignore callbacks and retained command handles', async () => {
+  const onProgress = jest.fn();
+  const ref = await mount({source: {uri: 'https://host/video.mkv'}, onProgress});
+  const commands = ref.current!;
+  const event = host('CompatibilitySurface').props.onVegaEvent;
+  await act(async () => renderer!.unmount()); renderer = undefined;
+  jest.clearAllMocks();
+  commands.seek(50);
+  event({nativeEvent: {event: 'progress', payload: {currentTime: 50}}});
+  expect(NativeModules.VegaNativeVideoManager.command).not.toHaveBeenCalled();
+  expect(onProgress).not.toHaveBeenCalled();
+});

@@ -39,6 +39,9 @@ const PlaybackSession = forwardRef<VideoRef, Props>((props, ref) => {
   // On iOS this component uses AVPlayer + AVPlayerLayer. Preserve the full
   // command ref, FairPlay, tracks, PiP, background audio and event API.
   return <Video {...props} ref={ref}
+    // The app's opacity setting means subtitle BACKGROUND opacity on Android.
+    // RNV iOS interprets zero as suppressing all captions, so keep native captions.
+    subtitleStyle={{opacity: 1}}
     source={required && source ? {...source, textTracks: []} : props.source}
     onProgress={event => {
       if (!active.current || attempted.current) return;

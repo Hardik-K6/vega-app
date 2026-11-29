@@ -1,3 +1,4 @@
+import {iosFiles} from '../../platform/iosFiles';
 import {topControlPillStyle} from '../../lib/player/topControlPillStyle';
 import {playbackTimeline, liveTimeLabel, type LiveTimelineEvent} from '../../lib/player/liveTimeline';
 import {findSavedSubtitle, savedSubtitleLabel} from '../../lib/subtitles/savedSubtitles';
@@ -2124,7 +2125,9 @@ const Player = ({route}: Props): React.JSX.Element => {
 
   const handleSelectLocalVideo = useCallback(async (): Promise<boolean> => {
     try {
-      const res = await DocumentPicker.getDocumentAsync({
+      const pickedIOSFile = Platform.OS === 'ios' ? await iosFiles().pickVideo() : null;
+      if (Platform.OS === 'ios' && !pickedIOSFile) return false;
+      const res = pickedIOSFile ? {canceled: false, assets: [pickedIOSFile]} : await DocumentPicker.getDocumentAsync({
         type: [
           'video/*',
           'video/mp4',
@@ -2166,7 +2169,7 @@ const Player = ({route}: Props): React.JSX.Element => {
           );
         }
 
-        const persisted = await takePersistableUriPermission(asset.uri);
+        const persisted = Platform.OS === 'ios' || await takePersistableUriPermission(asset.uri);
 
         Toast.show(
           persisted
