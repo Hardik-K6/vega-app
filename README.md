@@ -1,3 +1,5 @@
+> **iOS port candidate:** start with [IOS_PORT_STATUS.md](IOS_PORT_STATUS.md) and [BUILD_IOS.md](BUILD_IOS.md). This source has not been compiled for iOS and is not feature-complete. The original upstream README follows.
+
 ![vega-high-resolution-logo-transparent](https://github.com/Zenda-Cross/vega-app/assets/143804558/b2eb446f-8e7f-4800-81e1-3320c82f33de)
 
 # Vega-App

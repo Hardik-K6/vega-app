@@ -12,29 +12,8 @@ import {languageLabel, shortLanguageLabel} from '../../lib/player/languageLabel'
 import {usePlayerControlAnimations} from '../../components/media-console/hooks/usePlayerControlAnimations';
 import {isRemotePlaybackCanceled} from '../../lib/remote/remotePlaybackErrors';
 import React, {useEffect, useState, useRef, useCallback, useMemo} from 'react';
-import {
-  Animated as NativeAnimated,
-  AppState,
-  NativeModules,
-  DeviceEventEmitter,
-  AppStateStatus,
-  BackHandler,
-  FlatList,
-  findNodeHandle,
-  Image,
-  Pressable,
-  ScrollView,
-  Text,
-  ToastAndroid,
-  TouchableOpacity,
-  View,
-  Platform,
-  TouchableNativeFeedback,
-  Modal,
-  UIManager,
-  useWindowDimensions,
-  type LayoutChangeEvent,
-} from 'react-native';
+import {Animated as NativeAnimated, AppState, NativeModules, DeviceEventEmitter, AppStateStatus, BackHandler, FlatList, findNodeHandle, Image, Pressable, ScrollView, Text, TouchableOpacity, View, Platform, TouchableNativeFeedback, Modal, UIManager, useWindowDimensions, type LayoutChangeEvent} from 'react-native';
+import {Toast} from '../../platform/feedback';
 import Animated, {
   FadeIn,
   FadeOut,
@@ -1795,7 +1774,7 @@ const Player = ({route}: Props): React.JSX.Element => {
             );
             if (!switchToNextStream()) {
               setIsResolvingStream(false);
-              ToastAndroid.show('Failed to load torrent', ToastAndroid.SHORT);
+              Toast.show('Failed to load torrent', Toast.SHORT);
             }
             return;
           }
@@ -1853,7 +1832,7 @@ const Player = ({route}: Props): React.JSX.Element => {
           if (isMounted) {
             setIsResolvingStream(false);
             if (!switchToNextStream()) {
-              ToastAndroid.show('Failed to load torrent', ToastAndroid.SHORT);
+              Toast.show('Failed to load torrent', Toast.SHORT);
             }
           }
         }
@@ -1896,7 +1875,7 @@ const Player = ({route}: Props): React.JSX.Element => {
   // Memoized next episode handler
   const handleNextEpisode = useCallback(() => {
     if (!route.params?.episodeList?.length || !activeEpisode) {
-      ToastAndroid.show('No more episodes', ToastAndroid.SHORT);
+      Toast.show('No more episodes', Toast.SHORT);
       return;
     }
     const currentIndex = route.params.episodeList.findIndex(
@@ -1929,7 +1908,7 @@ const Player = ({route}: Props): React.JSX.Element => {
       hasSetInitialTextRef.current = false;
       setShowControls(true);
     } else {
-      ToastAndroid.show('No more episodes', ToastAndroid.SHORT);
+      Toast.show('No more episodes', Toast.SHORT);
     }
   }, [
     activeEpisode,
@@ -1988,15 +1967,15 @@ const Player = ({route}: Props): React.JSX.Element => {
       console.log('PlayerError', e);
 
       if (route.params.localContent) {
-        ToastAndroid.show(isContainerParsingError(e)
+        Toast.show(isContainerParsingError(e)
           ? 'Unable to read the video container.'
-          : 'Cannot play this local file. Check the file and reselect its folder if access was lost.', ToastAndroid.LONG);
+          : 'Cannot play this local file. Check the file and reselect its folder if access was lost.', Toast.LONG);
         navigation.goBack();
         return;
       }
 
       if ((selectedStreamRef.current?.type === 'local' || isLocalPath(selectedStreamRef.current?.link)) && isContainerParsingError(e)) {
-        ToastAndroid.show('Unable to read the video container. Your saved file was kept.', ToastAndroid.LONG);
+        Toast.show('Unable to read the video container. Your saved file was kept.', Toast.LONG);
         return;
       }
 
@@ -2005,9 +1984,9 @@ const Player = ({route}: Props): React.JSX.Element => {
           clearLocalVideoAssociation(activeEpisodeKey);
         }
         appliedPersistedLocalVideoRef.current = true;
-        ToastAndroid.show(
+        Toast.show(
           'Local video not found. Trying online sources...',
-          ToastAndroid.SHORT,
+          Toast.SHORT,
         );
         markStreamsOnline();
         const sd = streamDataRef.current;
@@ -2053,7 +2032,7 @@ const Player = ({route}: Props): React.JSX.Element => {
               prev?.stream === stream ? prev.ms : undefined,
             ),
           }));
-          ToastAndroid.show('Playback interrupted, retrying', ToastAndroid.SHORT);
+          Toast.show('Playback interrupted, retrying', Toast.SHORT);
           return;
         }
         // The reload failed too, so the link has likely expired. Ask the
@@ -2064,7 +2043,7 @@ const Player = ({route}: Props): React.JSX.Element => {
           const episodeKey = activeEpisodeKeyRef.current;
           const pending = {stream, episodeKey};
           pendingLinkRefreshRef.current = pending;
-          ToastAndroid.show('Getting a new link', ToastAndroid.SHORT);
+          Toast.show('Getting a new link', Toast.SHORT);
           refreshLinks()
             .catch(() => false)
             .then(refreshed => {
@@ -2179,17 +2158,17 @@ const Player = ({route}: Props): React.JSX.Element => {
 
         const persisted = await takePersistableUriPermission(asset.uri);
 
-        ToastAndroid.show(
+        Toast.show(
           persisted
             ? `Playing local file: ${asset.name || 'video'}`
             : `Playing local file: ${asset.name || 'video'} (may need to be re-selected after closing the app)`,
-          ToastAndroid.LONG,
+          Toast.LONG,
         );
         return true;
       }
     } catch (err) {
       console.log(err);
-      ToastAndroid.show('Could not open the selected file', ToastAndroid.SHORT);
+      Toast.show('Could not open the selected file', Toast.SHORT);
     }
     return false;
   }, [
@@ -3077,9 +3056,9 @@ const Player = ({route}: Props): React.JSX.Element => {
         !e.naturalSize.width &&
         !e.naturalSize.height
       ) {
-        ToastAndroid.show(
+        Toast.show(
           "This device can't play this video format. Try another server.",
-          ToastAndroid.LONG,
+          Toast.LONG,
         );
       }
       if (e?.videoTracks && e.videoTracks.length > 0) {
@@ -3400,6 +3379,7 @@ const Player = ({route}: Props): React.JSX.Element => {
     } finally { decoderSwitchBusyRef.current = false; }
   };
   const toolbarControls: PlayerControl[] = [
+    {id: 'airplay', title: 'AirPlay', label: 'AirPlay', icon: 'cast', visible: Platform.OS === 'ios', onPress: () => NativeModules.VegaIOS.showAirPlay()},
     {
       id: 'decoder', title: 'Video decoder', icon: 'memory',
       iconText: decoderMode === 'hardware' ? 'HW' : 'SW',
@@ -4708,7 +4688,7 @@ const Player = ({route}: Props): React.JSX.Element => {
           onTryNextServer={() => {
             setPlaybackError(null);
             if (!switchToNextStream()) {
-              ToastAndroid.show('No next server available', ToastAndroid.SHORT);
+              Toast.show('No next server available', Toast.SHORT);
             }
           }}
           onRetry={() => {

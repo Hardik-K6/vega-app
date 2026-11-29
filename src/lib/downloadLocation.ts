@@ -1,6 +1,8 @@
+import {iosFiles, iosDownloadFolder} from '../platform/iosFiles';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import * as FileSystem from 'expo-file-system/legacy';
-import {NativeModules, Platform, ToastAndroid} from 'react-native';
+import {NativeModules, Platform} from 'react-native';
+import {Toast} from '../platform/feedback';
 import {sanitizeDownloadFileName} from './downloadId';
 
 export type PathDownloadLocation = {
@@ -34,6 +36,7 @@ export const serializeDownloadLocation = (
 export const parseDownloadLocation = (
   storedValue?: string | null,
 ): DownloadLocationConfig | null => {
+  if (Platform.OS === 'ios' && !storedValue) return iosDownloadFolder();
   if (!storedValue) {
     return Platform.isTV ? getTVDefaultDownloadLocation() : null;
   }
@@ -54,6 +57,7 @@ export const parseDownloadLocation = (
       storedValue.slice(DOWNLOAD_LOCATION_PREFIX.length),
     ) as DownloadLocationConfig;
 
+    if (Platform.OS === 'ios' && parsed.type === 'saf') return iosDownloadFolder();
     if (parsed.type === 'saf' && parsed.uri && parsed.label) {
       return parsed;
     }
@@ -122,7 +126,7 @@ export const UNREADABLE_DOWNLOAD_LOCATION_MESSAGE =
 
 const showAndroidToast = (message: string) => {
   if (Platform.OS === 'android') {
-    ToastAndroid?.show?.(message, ToastAndroid.LONG);
+    Toast?.show?.(message, Toast.LONG);
   }
 };
 
@@ -213,6 +217,10 @@ export const selectDownloadLocation =
       };
     }
 
+    if (Platform.OS === 'ios') {
+      const folder = await iosFiles().pickFolder();
+      return folder ? {status: 'selected', location: {type: 'path', path: folder.path, label: folder.name}} : {status: 'cancelled'};
+    }
     const pickedFolders = await RNFS.pickFile({pickerType: 'folder'});
     const pickedFolder = pickedFolders[0];
     if (!pickedFolder) {
@@ -240,6 +248,7 @@ export const validateDownloadLocationAccess = async (
         (!Platform.isTV || location.path !== getTVDefaultDownloadLocation().path)) {
       return false;
     }
+    if (Platform.OS === 'ios') location.path = await iosFiles().restoreAccess(location.path);
     if (!(await RNFS.exists(location.path))) {
       await RNFS.mkdir(location.path);
     }

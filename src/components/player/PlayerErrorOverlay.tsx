@@ -1,14 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import React, {useEffect, useState} from 'react';
-import {
-  Clipboard,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  ToastAndroid,
-  View,
-} from 'react-native';
+import {Clipboard, Platform, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Toast} from '../../platform/feedback';
 import {TVFocusable} from '../tv';
 import type {PlaybackErrorDetails} from '../../lib/player/playbackErrorRetry';
 
@@ -106,7 +99,7 @@ export default function PlayerErrorOverlay({
     Clipboard.setString(error.rawMessage);
     setCopied(true);
     if (Platform.OS === 'android') {
-      ToastAndroid.show('Error details copied', ToastAndroid.SHORT);
+      Toast.show('Error details copied', Toast.SHORT);
     }
   };
 

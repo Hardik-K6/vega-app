@@ -1,0 +1,58 @@
+name: iOS port build
+on:
+  push:
+    branches: [ios-port]
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Bundle identifier to use when signing'
+        required: true
+        default: 'org.vega.ios'
+        type: string
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      IOS_BUNDLE_IDENTIFIER: ${{ inputs.bundle_id || 'org.vega.ios' }}
+      IOS_BUILD_NUMBER: ${{ github.run_number }}
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      PROXY_API_URL: ${{ secrets.PROXY_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Show build tools
+        run: |
+          xcodebuild -version
+          node --version
+          pod --version
+      - name: Install locked dependencies and upstream patches
+        # One upstream dependency uses a public GitHub SSH URL in the lockfile.
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: 'url.https://github.com/.insteadOf'
+          GIT_CONFIG_VALUE_0: 'ssh://git@github.com/'
+        run: npm ci --no-audit --no-fund
+      - name: Verify and archive unsigned iOS app
+        run: npm run ios:unsigned
+      - name: Save build output and diagnostic results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vega-iOS-build-${{ github.run_number }}
+          if-no-files-found: warn
+          path: |
+            artifacts/ios/*.ipa
+            artifacts/ios/*.txt
+            artifacts/ios/*.log
+            artifacts/ios/*.xcresult
+          retention-days: 14
