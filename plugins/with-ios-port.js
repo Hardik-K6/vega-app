@@ -5,7 +5,7 @@ module.exports = config => {
     const marker = "pod 'VegaIOS', :path => '../native-src/ios'";
     if (!cfg.modResults.contents.includes(marker)) {
       if (!cfg.modResults.contents.includes('use_expo_modules!')) throw new Error('Cannot locate the Expo Podfile target');
-      cfg.modResults.contents = cfg.modResults.contents.replace('use_expo_modules!', `use_expo_modules!\n  ${marker}`);
+      cfg.modResults.contents = cfg.modResults.contents.replace('use_expo_modules!', `use_expo_modules!\n  ${marker}\n  pod 'react-native-orientation-locker', :path => '../node_modules/react-native-orientation-locker', :modular_headers => true`);
     }
     return cfg;
   });

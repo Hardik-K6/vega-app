@@ -133,6 +133,18 @@
       "exclude": [
         "react-native"
       ]
+    },
+    "autolinking": {
+      "ios": {
+        "exclude": [
+          "expo-splash-screen",
+          "@himanshu8443/react-native-apk-installer",
+          "react-native-fullscreen-chz",
+          "@react-native-firebase/app",
+          "@react-native-firebase/analytics",
+          "@react-native-firebase/crashlytics"
+        ]
+      }
     }
   },
   "engines": {
