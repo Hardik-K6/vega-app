@@ -43,9 +43,11 @@ jobs:
           GIT_CONFIG_VALUE_0: 'ssh://git@github.com/'
         run: npm ci --no-audit --no-fund
       - name: Verify and archive unsigned iOS app
+        shell: bash
         run: |
           mkdir -p artifacts/ios
           npm run ios:unsigned 2>&1 | tee artifacts/ios/build.log
+          test -s artifacts/ios/Vega-iOS-unsigned.ipa
       - name: Save build output and diagnostic results
         if: always()
         uses: actions/upload-artifact@v4

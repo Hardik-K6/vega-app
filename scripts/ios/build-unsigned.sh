@@ -10,8 +10,11 @@ command -v pod >/dev/null
 npm run ios:check
 npm run build:sandbox
 npx tsc --project tsconfig.ios.json
+npx react-native-bootsplash generate assets/bootsplash/logo@3x.png --project-type=expo --platforms=ios --background=000000 --logo-width=200 --assets-output=assets/bootsplash
+test -d assets/bootsplash/ios
 npx expo export --platform ios --output-dir dist-ios
 npx expo prebuild --platform ios --clean --no-install
+test -f ios/Podfile
 (cd ios && pod install)
 mkdir -p artifacts/ios
 workspace=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
