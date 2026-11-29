@@ -23,6 +23,7 @@ npx expo prebuild --platform ios --clean --no-install
 test -f ios/Podfile
 fi
 if [[ "$stage" == all || "$stage" == pods ]]; then
+python3 scripts/ios/prepare-native-build.py
 (cd ios && pod install)
 ruby scripts/ios/link-playback.rb
 fi

@@ -50,3 +50,11 @@ A passing archive verifies compilation and packaging only. HDR brightness, Dolby
 Vision output and playback reliability cannot be certified without an iPhone.
 
 Engine and dependency sources: licenses/SOURCES.md.
+
+## Build 8 findings
+
+The native playback bridge compiled with Xcode 27.1. The archive failed on an
+ExpoModulesJSI nested-build diagnostic: "exit code 0 but produced no further
+output". The build now removes the nested command's `-quiet` flag following
+https://github.com/expo/expo/issues/50311. Compiler diagnostics, exit status and
+all packaging verification remain enabled. A successful rebuild is still required.
