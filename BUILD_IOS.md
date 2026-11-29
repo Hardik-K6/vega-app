@@ -1,4 +1,4 @@
-> Playback update: see `IOS_PLAYBACK_FIX.md`. The new engine requires iOS 18 and Xcode 27.
+> Playback update: see `IOS_PLAYBACK_FIX.md`. The bundled media frameworks require iOS 26; builds use Xcode 27.
 
 # Building the Vega iOS port
 
@@ -59,4 +59,4 @@ bash scripts/ios/build-unsigned.sh prepare # Checks JS and regenerates iOS proje
 npm run ios                             # Local simulator/device development build
 ```
 
-The iOS minimum deployment target is 18.0. GitHub Actions build 7 completed its Xcode archive and packaged-artifact checks; real device compatibility remains untested. `react-native-video` and other upstream patches remain in place, so the original lockfile and postinstall patches are required.
+The iOS minimum deployment target is 26.0. GitHub Actions build 7 completed its Xcode archive and packaged-artifact checks; real device compatibility remains untested. `react-native-video` and other upstream patches remain in place, so the original lockfile and postinstall patches are required.

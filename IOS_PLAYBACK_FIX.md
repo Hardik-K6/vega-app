@@ -21,7 +21,7 @@ provider log files are committed.
 - The badge requires a native route, an HDR format reported by the engine and
   iOS HDR eligibility. It is not a photometric measurement of display output.
 - FairPlay sources retain react-native-video's AVFoundation player.
-- Minimum iOS 18; native builds use the upstream-supported Xcode 27 runner.
+- Minimum iOS 26; native builds use the upstream-supported Xcode 27 runner.
 
 ## Controls and fixes
 
@@ -58,3 +58,10 @@ ExpoModulesJSI nested-build diagnostic: "exit code 0 but produced no further
 output". The build now removes the nested command's `-quiet` flag following
 https://github.com/expo/expo/issues/50311. Compiler diagnostics, exit status and
 all packaging verification remain enabled. A successful rebuild is still required.
+
+## Build 9 findings
+
+Xcode archived successfully and verified the native bridge and FFmpeg packaging.
+Final artifact validation correctly rejected the iOS 18 app minimum: the pinned
+FFmpegBuild 3.19.3 device frameworks declare iOS 26.0. The app now declares iOS 26
+to match its binaries. No dependency metadata or compatibility checks were lowered.

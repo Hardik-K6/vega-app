@@ -33,6 +33,6 @@ end
 licenses = project.main_group.files.find { |f| f.path == '../licenses' } || project.main_group.new_file('../licenses')
 licenses.last_known_file_type = 'folder'
 target.resources_build_phase.add_file_reference(licenses, true)
-target.build_configurations.each { |c| c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '18.0' }
+target.build_configurations.each { |c| c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '26.0' }
 project.save
 puts 'Linked AetherEngine 7.77.0 and Vega native playback bridge'
