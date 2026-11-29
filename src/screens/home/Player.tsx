@@ -1626,6 +1626,16 @@ const Player = ({route}: Props): React.JSX.Element => {
   // progress updates never reload it. Starting there skips buffering the opening
   // seconds, which on a torrent means downloading pieces that are then skipped.
   const [torrentStartMs, setTorrentStartMs] = useState<number | undefined>();
+  const [iosPlaybackRoute, setIOSPlaybackRoute] = useState<{uri?: string; compatibility?: boolean}>({});
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const subscription = DeviceEventEmitter.addListener('VegaIOSPlaybackRoute', setIOSPlaybackRoute);
+    return () => subscription.remove();
+  }, []);
+  const playbackUri = isTorrentStream(selectedStream) ? processedStreamUrl : selectedStream.link;
+  const supportsPlaybackDelays = Platform.OS !== 'ios' ||
+    (iosPlaybackRoute.uri === playbackUri && iosPlaybackRoute.compatibility === true);
+
   const canCastStream = useMemo(
     () =>
       !Platform.isTV &&
@@ -4203,7 +4213,7 @@ const Player = ({route}: Props): React.JSX.Element => {
                     <Text className="mb-2 text-lg font-bold text-center text-white">
                       Audio
                     </Text>
-                    <PlayerDelayControl
+                    {supportsPlaybackDelays && <PlayerDelayControl
                       title="Audio delay"
                       icon="av-timer"
                       laterLabel="Sound plays later"
@@ -4212,7 +4222,7 @@ const Player = ({route}: Props): React.JSX.Element => {
                       accentColor={primary}
                       onChange={setAudioDelayMs}
                       onTVFocus={() => setSettingsCloseFocused(false)}
-                    />
+                    />}
                     {audioTracks.length === 0 && (
                       <View className="flex justify-center items-center">
                         <Text className="text-white text-xs">
@@ -4269,7 +4279,7 @@ const Player = ({route}: Props): React.JSX.Element => {
                         <Text className="mb-2 text-lg font-bold text-center text-white">
                           Subtitle
                         </Text>
-                        {selectedTextTrackIndex !== 1000 ? (
+                        {supportsPlaybackDelays && selectedTextTrackIndex !== 1000 ? (
                           <PlayerDelayControl
                             title="Subtitle delay"
                             icon="closed-caption"

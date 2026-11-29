@@ -17,7 +17,7 @@ import {Toast} from '../../platform/feedback';
 import {settingsStorage} from '../../lib/storage';
 import {useFocusEffect} from '@react-navigation/native';
 import * as Brightness from 'expo-brightness';
-import NativeVideo from './NativeVideo';
+import AnimatedVideo from './VideoSurface';
 import {
   OnLoadData,
   OnLoadStartData,
@@ -52,7 +52,6 @@ import Animated, {
 
 const volumeWidth = 150;
 const iconOffset = 0;
-const AnimatedVideo = Animated.createAnimatedComponent(NativeVideo);
 
 const AnimatedVideoPlayer = (
   props: WithRequiredProperty<VideoPlayerProps, 'animations'>,
@@ -987,7 +986,7 @@ const AnimatedVideoPlayer = (
             playWhenInactive={Platform.OS === 'ios' ? true : props.playWhenInactive}
             enterPictureInPictureOnLeave={Platform.OS === 'ios' ? true : props.enterPictureInPictureOnLeave}
             onRestoreUserInterfaceForPictureInPictureStop={() => (videoRef || _videoRef)?.current?.restoreUserInterfaceForPictureInPictureStopCompleted(true)}
-            animatedProps={Platform.OS === 'android' ? videoZoomProps : undefined}
+            {...(Platform.OS === 'android' ? {animatedProps: videoZoomProps} : {})}
             ref={videoRef || _videoRef}
             resizeMode={resizeMode}
             volume={_volume * (volumeBoostAvailable ? volumeBoost : 1)}

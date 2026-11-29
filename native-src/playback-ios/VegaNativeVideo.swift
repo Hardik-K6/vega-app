@@ -31,6 +31,7 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
   @objc var onVegaEvent: RCTDirectEventBlock?
 
   private var engine: AetherEngine?
+  private var initializationError: String?
   private let surface = AetherPlayerView(frame: .zero)
   private let captions = UILabel()
   private var captionImages: [UIImageView] = []
@@ -69,6 +70,10 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
         switch state {
         case .error(let message): self.fail(message, info: player.errorInfo)
         case .ended: self.emit("end", [:])
+        case .playing, .paused:
+          if self.loadSent && !self.restoringForeground {
+            self.emit("playbackRateChange", ["playbackRate": state == .paused ? 0 : self.rate])
+          }
         default: break
         }
       }.store(in: &subscriptions)
@@ -94,7 +99,7 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
         .receive(on: DispatchQueue.main).sink { [weak self] _ in
           self?.restoreForegroundIfNeeded()
         }.store(in: &subscriptions)
-    } catch { DispatchQueue.main.async { [weak self] in self?.fail(error.localizedDescription) } }
+    } catch { initializationError = error.localizedDescription }
   }
   required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
   override func layoutSubviews() {
@@ -127,8 +132,21 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
     DispatchQueue.main.async { [weak self] in self?.loadIfNeeded() }
   }
   private func loadIfNeeded() {
-    guard window != nil, let player = engine, !source.isEqual(loadedSource),
-      let uri = source["uri"] as? String, !uri.isEmpty else { return }
+    guard window != nil else { return }
+    guard let player = engine else { fail(initializationError ?? "The compatibility player could not initialize."); return }
+    guard let uri = source["uri"] as? String, !uri.isEmpty else {
+      generation += 1; loadTask?.cancel(); loadTask = nil
+      pip?.stopPictureInPicture(); pip = nil
+      player.stop(); loadedSource = nil; loadSent = false
+      return
+    }
+    let sameMedia = VegaPlaybackPolicy.sameMedia(source, loadedSource)
+    if sameMedia && VegaPlaybackPolicy.sameSubtitles(source, loadedSource) {
+      loadedSource = source.copy() as? NSDictionary
+      return
+    }
+    // Adding/removing subtitles may recreate a session, but must retain its time.
+    let start = sameMedia ? player.currentTime * 1000 : (source["startPosition"] as? NSNumber)?.doubleValue ?? 0
     guard let url = uri.hasPrefix("/") ? URL(fileURLWithPath: uri) : URL(string: uri),
       ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else {
       fail("The video URL is invalid."); return
@@ -137,6 +155,7 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
     restoringForeground = false
     let current = generation
     loadTask?.cancel()
+    pip?.stopPictureInPicture(); pip = nil
     player.stop()
     loadedSource = source.copy() as? NSDictionary
     loadSent = false; lastError = nil
@@ -145,6 +164,7 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
     var options = LoadOptions()
     options.httpHeaders = source["headers"] as? [String: String] ?? [:]
     options.autoplay = !paused
+    options.audioDelaySeconds = audioDelayMs / 1000
     options.dolbyVisionHandling = .automatic
     options.nativeRemoteHLS = (source["type"] as? String == "m3u8") || url.pathExtension.lowercased() == "m3u8"
     options.prepareNativeSubtitles = true
@@ -157,14 +177,13 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
         return ExternalSubtitleTrack(url: u, name: track["title"] as? String ?? "Subtitles", language: track["language"] as? String)
       }
     }
-    let start = (source["startPosition"] as? NSNumber)?.doubleValue ?? 0
     applyVolume(); applyGravity()
     loadTask = Task { @MainActor [weak self] in
       do {
         try await player.load(url: url, startPosition: max(0, start / 1000), options: options)
         guard let self, self.generation == current, !Task.isCancelled else { return }
         self.applyVolume(); self.applyGravity(); self.applyTransport()
-        player.setRate(self.rate); player.setAudioDelay(self.audioDelayMs / 1000)
+        player.setRate(self.rate)
         self.applyAudioTrack(); self.applyTextTrack()
         if player.isSessionReady { self.sendLoad() }
         self.updatePiP(); self.sendInfo()
@@ -207,7 +226,7 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
   }
   private func selectedID(_ selection: NSDictionary, tracks: [TrackInfo]) -> Int? {
     let kind = selection["type"] as? String ?? "system"
-    if kind == "index", let index = selection["value"] as? NSNumber { return tracks.first { $0.id == index.intValue }?.id }
+    if kind == "index", let index = VegaPlaybackPolicy.trackOrdinal(selection["value"], count: tracks.count) { return tracks[index].id }
     if kind == "language", let language = selection["value"] as? String { return tracks.first { $0.language == language }?.id }
     if kind == "title", let title = selection["value"] as? String { return tracks.first { $0.name == title }?.id }
     return nil
@@ -218,11 +237,15 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
   }
   private func applyTextTrack() {
     guard let e = engine else { return }
-    if selectedTextTrack["type"] as? String == "disabled" { e.clearSubtitle(); captions.text = nil; return }
+    if selectedTextTrack["type"] as? String == "disabled" {
+      e.clearSubtitle(); captions.text = nil
+      captionImages.forEach { $0.removeFromSuperview() }; captionImages = []
+      return
+    }
     if let id = selectedID(selectedTextTrack, tracks: e.subtitleTracks), id != e.activeSubtitleTrackIndex { e.selectSubtitleTrack(index: id) }
   }
   private func tracks(_ list: [TrackInfo], selected: Int?) -> [[String: Any]] {
-    list.map { ["index": $0.id, "title": $0.name, "language": $0.language ?? "und", "type": $0.codec, "selected": $0.id == selected] }
+    list.enumerated().map { index, track in ["index": index, "title": track.name, "language": track.language ?? "und", "type": track.codec, "selected": track.id == selected] }
   }
   private func sendTracks() {
     guard let e = engine else { return }
@@ -301,7 +324,10 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
     }
   }
   private func updatePiP() {
-    guard AVPictureInPictureController.isPictureInPictureSupported(), let layer = engine?.nativePlayerLayer else { return }
+    guard AVPictureInPictureController.isPictureInPictureSupported(), let layer = engine?.nativePlayerLayer else {
+      pip?.stopPictureInPicture(); pip = nil
+      return
+    }
     if pip?.playerLayer === layer { return }
     pip?.stopPictureInPicture()
     pip = AVPictureInPictureController(playerLayer: layer)

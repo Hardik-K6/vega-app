@@ -42,6 +42,17 @@ jobs:
           GIT_CONFIG_KEY_0: 'url.https://github.com/.insteadOf'
           GIT_CONFIG_VALUE_0: 'ssh://git@github.com/'
         run: npm ci --no-audit --no-fund
+      - name: Test AVPlayer lifecycle and compatibility policies
+        shell: bash
+        run: |
+          mkdir -p artifacts/ios
+          exec > >(tee artifacts/ios/playback-checks.log) 2>&1
+          npm run ios:check
+          npm run build:sandbox
+          npx tsc --project tsconfig.ios.json
+          npx jest --config scripts/ios/jest-playback.config.cjs --runInBand
+          cat native-src/playback-ios/VegaPlaybackPolicy.swift scripts/ios/playback-policy-tests.swift > "$RUNNER_TEMP/vega-playback-policy.swift"
+          swift "$RUNNER_TEMP/vega-playback-policy.swift"
       - name: Test IPA regression checks
         run: python3 scripts/ios/test-artifact.py
       - name: Verify JavaScript and generate the iOS project
@@ -50,9 +61,11 @@ jobs:
           mkdir -p artifacts/ios
           bash scripts/ios/build-unsigned.sh prepare 2>&1 | tee artifacts/ios/prepare.log
       - name: Install iOS native dependencies
+        if: ${{ !contains(github.event.head_commit.message, '[checks-only]') }}
         shell: bash
         run: bash scripts/ios/build-unsigned.sh pods 2>&1 | tee artifacts/ios/pods.log
       - name: Archive and package the iPhone app
+        if: ${{ !contains(github.event.head_commit.message, '[checks-only]') }}
         shell: bash
         run: |
           bash scripts/ios/build-unsigned.sh archive 2>&1 | tee artifacts/ios/archive.log
