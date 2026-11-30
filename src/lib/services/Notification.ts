@@ -200,7 +200,11 @@ class NotificationService {
       if (options.progress || options.asForegroundService || options.groupSummary) return;
       const action = options.actions?.find(item => ['pause-download', 'resume-download'].includes(item.pressAction.id));
       await notifee.displayNotification({id: options.id, title: options.title, body: options.body, data: options.data,
-        ios: {categoryId: action?.pressAction.id === 'resume-download' ? 'download-paused' : undefined, foregroundPresentationOptions: {alert: true, badge: false, sound: false}}});
+        ios: {
+          ...(action?.pressAction.id === 'resume-download' && {categoryId: 'download-paused'}),
+          foregroundPresentationOptions: {alert: true, badge: false, sound: false},
+        },
+      });
       return;
     }
     const isDownloadNotification = channelId === this._downloadChannelId;

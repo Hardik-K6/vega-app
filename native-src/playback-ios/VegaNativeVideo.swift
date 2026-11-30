@@ -3,6 +3,7 @@ import AVKit
 import Combine
 import React
 import AetherEngine
+import VegaIOS
 
 // This bridge is compiled in the application target, which links the pinned SPM product.
 // Aether opens Matroska and remuxes compatible tracks to Apple's native AVPlayer path.
@@ -29,6 +30,18 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
   @objc var subtitleDelayMs: Double = 0 { didSet { engine?.setSoftwareSubtitleDelay(subtitleDelayMs / 1000) } }
   @objc var audioDelayMs: Double = 0 { didSet { engine?.setAudioDelay(audioDelayMs / 1000) } }
   @objc var onVegaEvent: RCTDirectEventBlock?
+
+  // Attach to real engine requests; never persist either URL or header values.
+  private static let installNetworkDiagnostics: Void = {
+    SourceNetworkDiagnostics.handler = { event in
+      guard let context = event.context,
+            event.phase == .redirect || (event.phase == .response && (event.status ?? 0) >= 400)
+      else { return }
+      let urlChanged = event.originalURL?.absoluteString != event.url?.absoluteString
+      let fields = "attempt=\(context.attemptID) role=\(event.role.rawValue) phase=\(event.phase.rawValue) status=\(event.status ?? 0) urlChanged=\(urlChanged)"
+      VegaLog.playback(fields)
+    }
+  }()
 
   private var engine: AetherEngine?
   private var initializationError: String?
@@ -161,7 +174,22 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
     loadSent = false; lastError = nil
     captions.text = nil; captionImages.forEach { $0.removeFromSuperview() }; captionImages = []
     emit("loadStart", ["src": ["uri": uri], "isNetwork": url.scheme != "file", "type": source["type"] ?? ""])
+    _ = Self.installNetworkDiagnostics
+    let attempt = UUID()
     var options = LoadOptions()
+    options.sourceDiagnosticsContext = .init(playbackID: UUID(), attemptID: attempt)
+    if url.scheme == "https" {
+      let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+      let formatter = DateFormatter()
+      formatter.locale = Locale(identifier: "en_US_POSIX")
+      formatter.timeZone = TimeZone(secondsFromGMT: 0)
+      formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+      let issued = items.first { $0.name == "X-Amz-Date" }?.value.flatMap { formatter.date(from: $0) }
+      let ttl = items.first { $0.name == "X-Amz-Expires" }?.value.flatMap { Int32($0) }
+      let remaining = issued.flatMap { date in ttl.map { Int(date.timeIntervalSinceNow) + Int($0) } }
+      let seconds = remaining.map { String($0) } ?? "unknown"
+      VegaLog.playback("attempt=\(attempt) urlPreserved=\(url.absoluteString == uri) expirySeconds=\(seconds)")
+    }
     options.httpHeaders = source["headers"] as? [String: String] ?? [:]
     options.autoplay = !paused
     options.audioDelaySeconds = audioDelayMs / 1000
@@ -190,10 +218,42 @@ final class VegaNativeVideoView: UIView, AVPictureInPictureControllerDelegate {
       } catch is CancellationError { /* A new source or navigation owns the player now. */ }
       catch {
         guard let self, self.generation == current, !Task.isCancelled else { return }
+        let status = player.errorInfo?.underlyingCode
         self.fail(error.localizedDescription, info: player.errorInfo)
+        if status == 403, url.scheme == "https",
+           url.host?.lowercased().hasSuffix(".r2.cloudflarestorage.com") == true {
+          await Self.compareSignedDownload(url, attempt: attempt)
+        }
       }
     }
   }
+  // After a refusal, compare the engine with a plain signed GET on the same phone.
+  private static func compareSignedDownload(_ url: URL, attempt: UUID) async {
+    let session = URLSession(configuration: .ephemeral)
+    defer { session.invalidateAndCancel() }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+    request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+    do {
+      let (bytes, response) = try await session.bytes(for: request)
+      guard let http = response as? HTTPURLResponse else { return }
+      var reason = "unknown"
+      if http.statusCode >= 400 {
+        var prefix = Data()
+        for try await byte in bytes {
+          prefix.append(byte)
+          if prefix.count >= 4096 || prefix.suffix(7).elementsEqual("</Code>".utf8) { break }
+        }
+        let xml = String(decoding: prefix, as: UTF8.self)
+        for code in ["SignatureDoesNotMatch", "AccessDenied", "ExpiredToken", "RequestExpired",
+                     "InvalidAccessKeyId", "AuthorizationQueryParametersError", "RequestTimeTooSkewed"]
+          where xml.contains("<Code>\(code)</Code>") { reason = code }
+      }
+      VegaLog.playback("attempt=\(attempt) comparison=GET range=0-1 status=\(http.statusCode) reason=\(reason)")
+    } catch {
+      if !Task.isCancelled { VegaLog.playback("attempt=\(attempt) comparisonError=\((error as NSError).code)") }
+    }
+  }
+
   private func applyTransport() {
     guard let e = engine else { return }
     if e.needsForegroundVideoRestore || restoringForeground {
