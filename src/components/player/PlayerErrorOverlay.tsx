@@ -9,6 +9,8 @@ interface PlayerErrorOverlayProps {
   error: PlaybackErrorDetails | null;
   primaryColor: string;
   hasNextServer: boolean;
+  nextServerTitle?: string;
+  onChooseServer?: () => void;
   isTV: boolean;
   onTryNextServer: () => void;
   onRetry: () => void;
@@ -76,6 +78,8 @@ export default function PlayerErrorOverlay({
   error,
   primaryColor,
   hasNextServer,
+  nextServerTitle,
+  onChooseServer,
   isTV,
   onTryNextServer,
   onRetry,
@@ -125,7 +129,7 @@ export default function PlayerErrorOverlay({
         <View style={styles.actions}>
           {hasNextServer ? (
             <ActionButton
-              label="Try next server"
+              label={nextServerTitle ? `Try ${nextServerTitle}` : 'Try next server'}
               icon="skip-next"
               isTV={isTV}
               hasTVPreferredFocus={true}
@@ -134,6 +138,11 @@ export default function PlayerErrorOverlay({
               onPress={onTryNextServer}
             />
           ) : null}
+          {onChooseServer && (
+            <ActionButton label="Choose server" icon="dns" isTV={isTV}
+              backgroundColor="rgba(255, 255, 255, 0.12)" textColor="#FFFFFF"
+              onPress={onChooseServer} />
+          )}
           <ActionButton
             label={copied ? 'Copied' : 'Copy error'}
             icon={copied ? 'check' : 'content-copy'}

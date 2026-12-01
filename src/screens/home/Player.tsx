@@ -111,6 +111,7 @@ import PlayerMenuRow from '../../components/PlayerMenuRow';
 import PlayerDelayControl from '../../components/PlayerDelayControl';
 import PlayerSpeedControl from '../../components/PlayerSpeedControl';
 import PlayerSleepControl from '../../components/PlayerSleepControl';
+import {serverLabels} from '../../lib/player/serverLabels';
 import PlayerSourceMenu from '../../components/PlayerSourceMenu';
 import PlayerControlBar, {PlayerBottomControlBar, PlayerControl} from '../../components/PlayerControlBar';
 import HdrBadge from '../../components/media-console/components/HdrBadge';
@@ -3709,6 +3710,8 @@ const Player = ({route}: Props): React.JSX.Element => {
       : currentStreamIndex >= 0
         ? currentStreamIndex < streamData.length - 1
         : streamData.length > 1);
+  const showPlayerSettings = !isCasting && !streamLoading && !isPlayerLocked && showSettings;
+  const recoveryLabels = useMemo(() => playbackError ? serverLabels(streamData ?? []) : [], [playbackError, streamData]);
   const actionBottom = portraitPlayback
     ? Math.max(95, Math.ceil(10 + bottomControlHeight + 40 * controlStyle.scale))
     : 95;
@@ -4140,7 +4143,7 @@ const Player = ({route}: Props): React.JSX.Element => {
       </Animated.View>
 
       {/* Settings Modal */}
-      {!isCasting && !streamLoading && !isPlayerLocked && showSettings && (
+      {showPlayerSettings && (
         <PlayerSettingsLayer onClose={() => setShowSettings(false)}>
           <TVFocusGuide
             trapFocusLeft
@@ -4692,11 +4695,14 @@ const Player = ({route}: Props): React.JSX.Element => {
             </Animated.View>
           </>
         )}
-      {!isRemoteActive && playbackError ? (
+      {!isRemoteActive && playbackError && !showPlayerSettings ? (
         <PlayerErrorOverlay
           error={playbackError}
           primaryColor={primary}
           hasNextServer={hasNextServer}
+          nextServerTitle={currentStreamIndex >= 0 && selectedStream.type !== 'local' ? recoveryLabels[currentStreamIndex + 1]?.title : undefined}
+          onChooseServer={!isCasting && !isPlayerLocked && !streamLoading && !route.params.localContent && streamData?.length > 1
+            ? () => openToolbarTab('server') : undefined}
           isTV={isTV}
           onTryNextServer={() => {
             setPlaybackError(null);
