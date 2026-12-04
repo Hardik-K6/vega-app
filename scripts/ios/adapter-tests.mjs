@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import vm from 'node:vm';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // Execute the real adapter code with only platform boundaries replaced.
 async function load(file, mocks = {}) {
-  const context = vm.createContext({console, URL, setTimeout, clearTimeout, Date, Map, Set, Error, Uint8Array, Buffer});
+  const context = vm.createContext({console, URL, AbortController, setTimeout, clearTimeout, Date, Map, Set, Error, Uint8Array, Buffer});
   const modules = new Map();
   async function compile(name, supplied) {
     if (modules.has(name)) return modules.get(name);
@@ -55,12 +56,58 @@ const expo={FileSystemSessionType:{BACKGROUND:0},createDownloadResumable:(url,fi
     cancelAsync:async()=>{gate.resolve(undefined);},
   };
 }};
-const http=(await load('src/lib/downloadBackends/httpBackend.ios.ts',{...base,'expo-file-system/legacy':expo})).httpDownloadBackend;
+let probeCalls = 0;
+const httpBoundaries = {
+  '../zustand/downloadConnectionsStore': {default: {getState: () => ({setDetails() {}, clearDetails() {}})}},
+  ...base,
+  'expo-file-system/legacy': expo,
+  'expo/fetch': {fetch: async () => {
+    probeCalls++;
+    return new Response(null, {status: 200, headers: {'content-length': '32'}});
+  }},
+  'base64-js': {fromByteArray: bytes => Buffer.from(bytes).toString('base64')},
+  'expo-crypto': {
+    CryptoDigestAlgorithm: {SHA256: 'sha256'},
+    digestStringAsync: async (algorithm, value) => createHash(algorithm).update(value).digest('hex'),
+  },
+};
+const http = (await load('src/lib/downloadBackends/httpBackend.ios.ts', httpBoundaries)).httpDownloadBackend;
 const record={id:'job',url:'https://media.example/movie.mp4',headers:{Referer:'https://provider.example'},title:'Movie'};
 const destination={stagingDirectory:'/cache/downloads/job',stagingPath:'/cache/downloads/job/movie.part'};
 const snapshotPath='/library/Application Support/VegaTransfers/job.json';
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('HTTP success reports completion and removes obsolete resume state',async()=>{disk.clear();await http.start({record,destination});assert.equal(progress.at(-1)[2],32);assert.equal(disk.has(snapshotPath),false);});
+test('Parallel download falls back to the native transfer when the origin ignores Range', async () => {
+  const callsBefore = probeCalls;
+  await http.start({record: {...record, downloadConnections: 4}, destination});
+  assert.equal(probeCalls, callsBefore + 1);
+  assert.equal(progress.at(-1)[2], 32);
+});
+test('Multipart progress counts restored blocks and reports writes for each file part', async () => {
+  const block = 4 * 1024 * 1024;
+  const total = 4 * block + 17;
+  let writes = 0;
+  const snapshots = [];
+  const module = await load('src/lib/downloadBackends/rangeTransfer.ios.ts', {
+    ...httpBoundaries,
+    '../downloadRangeProbe': {multipartMinimum: 16 * 1024 * 1024, probeDownload: async () => ({size: total, etag: '"v1"'})},
+    '@dr.pogodin/react-native-fs': {...fs, exists: async () => true, readdir: async () => ['0'],
+      write: async () => { writes++; }, stat: async () => ({size: total})},
+    'expo/fetch': {fetch: async (_url, {headers}) => {
+      const [start, end] = headers.Range.slice(6).split('-').map(Number);
+      assert(start >= block);
+      return new Response(new Uint8Array(end - start + 1), {status: 206,
+        headers: {etag: '"v1"', 'content-range': 'bytes ' + start + '-' + end + '/' + total}});
+    }},
+  });
+  const success = await module.downloadRanges({record: {...record, downloadConnections: 4}, destination},
+    new AbortController(), () => {}, details => snapshots.push(details.parts));
+  assert(success);
+  assert(writes > 0);
+  assert.deepEqual(Array.from(snapshots[0], part => part.bytes), [block, 0, 0, 0]);
+  assert.equal(snapshots.at(-1).reduce((sum, part) => sum + part.total, 0), total);
+  assert(snapshots.at(-1).every(part => part.bytes === part.total));
+});
 test('HTTP errors are rejected, not marked as successful downloads',async()=>{httpMode='error';await assert.rejects(http.start({record,destination}),/HTTP 403/);httpMode='complete';});
 test('HTTP pause persists identity and resume data, then resume consumes it',async()=>{httpMode='pending';const running=http.start({record,destination});const rejection=assert.rejects(running,/Download paused/);await tick();await http.pause('job');await rejection;assert.equal(JSON.parse(disk.get(snapshotPath)).resumeData,'native-resume-token');await http.start({record,destination});assert.equal(lastResume,'native-resume-token');assert.equal(disk.has(snapshotPath),false);httpMode='complete';});
 test('HTTP changed source or headers never reuse a previous native resume token',async()=>{disk.set(snapshotPath,JSON.stringify({url:record.url,fileUri:'file://'+destination.stagingPath,options:{headers:{Authorization:'old'}},resumeData:'stale'}));await http.start({record,destination});assert.equal(lastResume,undefined);});

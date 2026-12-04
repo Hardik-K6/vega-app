@@ -390,6 +390,11 @@ const stackScreenOptions = {
   freezeOnBlur: true,
 } as const;
 
+// UIKit draws the soft edge on scrolling menu content, leaving empty screens clear.
+const menuStackScreenOptions = Platform.OS === 'ios' && !isTV
+  ? {...stackScreenOptions, scrollEdgeEffects: {top: 'soft' as const}}
+  : stackScreenOptions;
+
 const rootStackScreenOptions = {
   ...stackScreenOptions,
   contentStyle: {backgroundColor: 'transparent'},
@@ -527,7 +532,7 @@ function HomeStackScreen() {
   return (
     <HomeStack.Navigator
       screenListeners={navigationWorkListeners}
-      screenOptions={stackScreenOptions}>
+      screenOptions={menuStackScreenOptions}>
       <HomeStack.Screen name="Home" component={Home} />
       <HomeStack.Screen name="Info" component={Info} />
       <HomeStack.Screen name="ScrollList" component={ScrollList} />
@@ -540,7 +545,7 @@ function SearchStackScreen() {
   return (
     <SearchStack.Navigator
       screenListeners={navigationWorkListeners}
-      screenOptions={stackScreenOptions}>
+      screenOptions={menuStackScreenOptions}>
       <SearchStack.Screen name="Search" component={Search} />
       <SearchStack.Screen name="ScrollList" component={ScrollList} />
       <SearchStack.Screen name="Info" component={Info} />
@@ -554,7 +559,7 @@ function WatchListStackScreen() {
   return (
     <WatchListStack.Navigator
       screenListeners={navigationWorkListeners}
-      screenOptions={stackScreenOptions}>
+      screenOptions={menuStackScreenOptions}>
       <WatchListStack.Screen name="WatchList" component={Library} />
       <WatchListStack.Screen name="LocalContent" component={LocalContent} />
       <WatchListStack.Screen name="Info" component={Info} />
@@ -566,7 +571,7 @@ function DownloadsStackScreen() {
   return (
     <DownloadsStack.Navigator
       screenListeners={navigationWorkListeners}
-      screenOptions={stackScreenOptions}>
+      screenOptions={menuStackScreenOptions}>
       <DownloadsStack.Screen name="Downloads" component={Downloads} />
       <DownloadsStack.Screen
         name="DownloadedDetails"
@@ -588,7 +593,7 @@ function SettingsStackScreen() {
     <SettingsStack.Navigator
       initialRouteName="Settings"
       screenListeners={navigationWorkListeners}
-      screenOptions={stackScreenOptions}>
+      screenOptions={menuStackScreenOptions}>
       <SettingsStack.Screen name="Settings" component={Settings} />
       <SettingsStack.Screen
         name="Appearance"
@@ -615,7 +620,7 @@ function SettingsStackScreen() {
       <SettingsStack.Screen
         name="Info"
         component={Info}
-        options={subpageOptions}
+        options={Platform.OS === 'ios' ? undefined : subpageOptions}
       />
       <SettingsStack.Screen
         name="Preferences"

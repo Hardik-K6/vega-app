@@ -1,3 +1,5 @@
+import {BlurView} from 'expo-blur';
+import {useSafeAreaInsets as useInfoInsets} from 'react-native-safe-area-context';
 import {isExcludedQuality} from '../../lib/streamQuality';
 import {useFocusEffect, useIsFocused, useNavigation} from '@react-navigation/native';
 import {
@@ -6,7 +8,7 @@ import {
 } from '@react-navigation/native-stack';
 import {StatusBar} from 'expo-status-bar';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {BackHandler, FlatList, Image, Linking, RefreshControl, UIManager, View, findNodeHandle} from 'react-native';
+import {Platform, BackHandler, FlatList, Image, Linking, RefreshControl, UIManager, View, findNodeHandle} from 'react-native';
 import {Toast} from '../../platform/feedback';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {HomeStackParamList, RootStackParamList, TabStackParamList} from '../../App';
@@ -133,6 +135,7 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const lastRefreshTokenRef = useRef<number | undefined>(undefined);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isAtTop, setIsAtTop] = useState(true);
+  const {top: statusInset} = useInfoInsets();
   const [statusBarScrimVisible, setStatusBarScrimVisible] = useState(false);
   const dynamicInfoAccentEnabled = settingsStorage.isDynamicInfoAccentEnabled();
   const {accent: imageAccent, ready: initialAccentReady} = useInfoAccent({
@@ -436,11 +439,11 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
               />
             ) : null}
           </View>
-          <StatusBarScrim visible={statusBarScrimVisible} />
           <StatusBar style="light" />
           <TVFocusGuide autoFocus={true} trapFocusDown={true} trapFocusRight={true} style={{flex: 1}}>
           <ScreenOverlayHost>
           <FlatList
+            contentInsetAdjustmentBehavior="never"
             style={{backgroundColor: 'transparent'}}
             data={[]}
             keyExtractor={(_, index) => String(index)}
@@ -545,6 +548,9 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
           />
           </ScreenOverlayHost>
           </TVFocusGuide>
+          {Platform.OS === 'ios' && !isTV ? (
+            statusBarScrimVisible && <BlurView pointerEvents="none" intensity={90} tint="systemThinMaterialDark" style={{position: 'absolute', top: 0, left: 0, right: 0, height: statusInset}} />
+          ) : <StatusBarScrim visible={statusBarScrimVisible} />}
           <InfoStoryModal
             fallbackBackdrop={backgroundImage}
             fallbackOverview={synopsis}

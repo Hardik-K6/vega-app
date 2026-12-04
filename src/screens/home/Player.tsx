@@ -9,11 +9,12 @@ import {localContentId} from '../../lib/localContent/library';
 import useLocalContentStore from '../../lib/zustand/localContentStore';
 import PlayerMoreMenu from '../../components/PlayerMoreMenu';
 import {PlayerControlStyle} from '../../lib/player/controlStyle';
+import {preferredSubtitleIndex, subtitleLanguagePreference, subtitlePreferenceKey} from '../../lib/player/subtitlePreference';
 import {languageLabel, shortLanguageLabel} from '../../lib/player/languageLabel';
 import {usePlayerControlAnimations} from '../../components/media-console/hooks/usePlayerControlAnimations';
 import {isRemotePlaybackCanceled} from '../../lib/remote/remotePlaybackErrors';
 import React, {useEffect, useState, useRef, useCallback, useMemo} from 'react';
-import {Animated as NativeAnimated, AppState, NativeModules, DeviceEventEmitter, AppStateStatus, BackHandler, FlatList, findNodeHandle, Image, Pressable, ScrollView, Text, TouchableOpacity, View, Platform, TouchableNativeFeedback, Modal, UIManager, useWindowDimensions, type LayoutChangeEvent} from 'react-native';
+import {Alert, Clipboard, Share, Animated as NativeAnimated, AppState, NativeModules, DeviceEventEmitter, AppStateStatus, BackHandler, FlatList, findNodeHandle, Image, Pressable, ScrollView, Text, TouchableOpacity, View, Platform, TouchableNativeFeedback, Modal, UIManager, useWindowDimensions, type LayoutChangeEvent} from 'react-native';
 import {Toast} from '../../platform/feedback';
 import Animated, {
   FadeIn,
@@ -112,6 +113,7 @@ import PlayerSleepControl from '../../components/PlayerSleepControl';
 import {serverLabels} from '../../lib/player/serverLabels';
 import PlayerSourceMenu from '../../components/PlayerSourceMenu';
 import PlayerControlBar, {PlayerBottomControlBar, PlayerControl} from '../../components/PlayerControlBar';
+import {playbackReport, type IOSVideoInfo} from '../../lib/player/playbackReport';
 import HdrBadge from '../../components/media-console/components/HdrBadge';
 import PlayerControlEditor from '../../components/PlayerControlEditor';
 import {SubtitleQuickStyle} from '../../components/PlayerSubtitleStyleEditor';
@@ -1630,6 +1632,15 @@ const Player = ({route}: Props): React.JSX.Element => {
     return () => subscription.remove();
   }, []);
   const playbackUri = isTorrentStream(selectedStream) ? processedStreamUrl : selectedStream.link;
+  const videoInfoRef = useRef<IOSVideoInfo | undefined>(undefined);
+  useEffect(() => {
+    videoInfoRef.current = undefined;
+    if (Platform.OS !== 'ios') return;
+    const sub = DeviceEventEmitter.addListener('VegaIOSPlaybackInfo', (info: IOSVideoInfo) => {
+      if (info.uri === playbackUri) videoInfoRef.current = info.cleared ? undefined : info;
+    });
+    return () => sub.remove();
+  }, [playbackUri]);
   const supportsPlaybackDelays = Platform.OS !== 'ios' ||
     (iosPlaybackRoute.uri === playbackUri && iosPlaybackRoute.compatibility === true);
 
@@ -2913,6 +2924,20 @@ const Player = ({route}: Props): React.JSX.Element => {
     setSearchQuery(route.params?.primaryTitle || '');
   }, [route.params?.primaryTitle]);
 
+  const subtitleKey = Platform.OS === 'ios' && !isAdultContent && route.params.infoUrl && !route.params.externalVideo
+    ? subtitlePreferenceKey(route.params.localContent ? 'local' : route.params.providerValue || provider.value, route.params.infoUrl, route.params.type === 'movie')
+    : '';
+  const [, refreshSubtitlePreference] = useState(0);
+  const subtitlePreference = subtitleKey ? cacheStorage.getString(subtitleKey) || '' : '';
+  const saveSubtitlePreference = (value: string) => {
+    cacheStorage.setString(subtitleKey, value);
+    refreshSubtitlePreference(previous => previous + 1);
+  };
+
+  useEffect(() => {
+    hasSetInitialTextRef.current = false;
+  }, [subtitleKey]);
+
   // Set last selected audio and subtitle tracks
   useEffect(() => {
     const lastAudioTrack = cacheStorage.getString('lastAudioTrack') || 'auto';
@@ -2932,8 +2957,21 @@ const Player = ({route}: Props): React.JSX.Element => {
       }
     }
 
-    if (!hasSetInitialTextRef.current && textTracks.length > 0) {
+    if (!hasSetInitialTextRef.current && subtitlePreference === 'off') {
       hasSetInitialTextRef.current = true;
+      setSelectedTextTrack({type: SelectedTrackType.DISABLED});
+      setSelectedTextTrackIndex(1000);
+      return;
+    }
+    if (!hasSetInitialTextRef.current && textTracks.length > 0) {
+      const preferredIndex = preferredSubtitleIndex(subtitlePreference, textTracks);
+      if (preferredIndex !== undefined) {
+        hasSetInitialTextRef.current = true;
+        setSelectedTextTrack({type: SelectedTrackType.INDEX, value: preferredIndex});
+        setSelectedTextTrackIndex(preferredIndex);
+        return;
+      }
+      hasSetInitialTextRef.current = !subtitlePreference.startsWith('language:');
       let textTrackIndex = textTracks.findIndex(
         track =>
           track.language === lastTextTrack ||
@@ -2962,6 +3000,8 @@ const Player = ({route}: Props): React.JSX.Element => {
       }
     }
   }, [
+    subtitlePreference,
+    subtitleKey,
     textTracks,
     audioTracks,
     setSelectedAudioTrackIndex,
@@ -3095,8 +3135,10 @@ const Player = ({route}: Props): React.JSX.Element => {
     (e: any) => {
       const tracks = e?.textTracks || [];
       setTextTracks(tracks);
+      if (subtitleKey && cacheStorage.getString(subtitleKey) === 'off') return;
       const selectedSaved = tracks.find((track: any) => track.selected && track.title?.startsWith('vega-saved-subtitle:'));
       if (selectedSaved) {setSelectedTextTrackIndex(selectedSaved.index); return;}
+      if (subtitleKey && cacheStorage.getString(subtitleKey)) return;
       if (selectedTextTrackIndexRef.current === 1000 && tracks.length > 0) {
         const downloadedTrack = tracks.find(
           (t: any) =>
@@ -3112,7 +3154,7 @@ const Player = ({route}: Props): React.JSX.Element => {
         }
       }
     },
-    [setTextTracks, setSelectedTextTrackIndex],
+    [subtitleKey, setTextTracks, setSelectedTextTrackIndex],
   );
   const handleVideoTracks = useCallback(
     (e: any) => {
@@ -3786,6 +3828,24 @@ const Player = ({route}: Props): React.JSX.Element => {
         ? currentStreamIndex < streamData.length - 1
         : streamData.length > 1);
   const showPlayerSettings = !isCasting && !streamLoading && !isPlayerLocked && showSettings;
+  const report = () => playbackReport({
+    version: require('../../../package.json').version,
+    info: videoInfoRef.current?.uri === playbackUri ? videoInfoRef.current : undefined,
+    server: selectedStream.server,
+    audio: languageLabel(audioTracks.find(track => track.index === selectedAudioTrackIndex)?.language),
+    error: playbackError,
+  });
+  const shareReport = (message: string) => {
+    void Share.share({message}).catch(() => Toast.show('Could not share playback report', Toast.SHORT));
+  };
+  const showPlaybackDetails = () => {
+    const message = report();
+    Alert.alert('Playback details', message, [
+      {text: 'Copy report', onPress: () => Clipboard.setString(message)},
+      {text: 'Share report', onPress: () => shareReport(message)},
+      {text: 'Close', style: 'cancel'},
+    ]);
+  };
   const recoveryLabels = playbackError ? serverLabels(streamData ?? []) : [];
   const actionBottom = portraitPlayback
     ? Math.max(95, Math.ceil(10 + bottomControlHeight + 40 * controlStyle.scale))
@@ -4159,7 +4219,7 @@ const Player = ({route}: Props): React.JSX.Element => {
               )}
               <HdrBadge videoView={nativeVideoViewRef} source={String(videoPlayerProps.source?.uri || '')}
                 suspended={streamLoading || editingControls || isPlayerLocked} scale={controlStyle.scale} backgroundOpacity={controlStyle.backgroundOpacity}
-                onWidthChange={setHdrWidth} onInteract={() => setShowControls(true)} />
+                onOpenDetails={Platform.OS === 'ios' ? showPlaybackDetails : undefined} onWidthChange={setHdrWidth} onInteract={() => setShowControls(true)} />
             {toolbarControls.some(control => control.visible) ? (
                 <PlayerControlBar ids={fittedControlLayout.top} controls={toolbarControls} top
                   nextFocusDown={playPauseTVHandle ?? undefined}
@@ -4390,6 +4450,20 @@ const Player = ({route}: Props): React.JSX.Element => {
                         <Text className="mb-2 text-lg font-bold text-center text-white">
                           Subtitle
                         </Text>
+                        {subtitleKey ? (
+                          <PlayerMenuRow
+                            title={route.params.type === 'movie' ? 'Remember subtitles for this movie' : 'Remember subtitles for this series'}
+                            detail={subtitlePreference === 'off' ? 'Subtitles off' : subtitlePreference.startsWith('language:') ? subtitlePreference.slice(9) : subtitlePreference ? 'Choose a subtitle language' : 'Use app default'}
+                            selected={Boolean(subtitlePreference)}
+                            icon="bookmark"
+                            accentColor={primary}
+                            onTVFocus={() => setSettingsCloseFocused(false)}
+                            onPress={() => {
+                              const track = textTracks.find(item => item.index === selectedTextTrackIndex);
+                              saveSubtitlePreference(subtitlePreference ? '' : selectedTextTrackIndex === 1000 ? 'off' : subtitleLanguagePreference(track?.language));
+                            }}
+                          />
+                        ) : null}
                         {supportsPlaybackDelays && selectedTextTrackIndex !== 1000 ? (
                           <PlayerDelayControl
                             title="Subtitle delay"
@@ -4419,7 +4493,9 @@ const Player = ({route}: Props): React.JSX.Element => {
                               type: SelectedTrackType.DISABLED,
                             });
                             setSelectedTextTrackIndex(1000);
-                            cacheStorage.setString('lastTextTrack', '');
+                            hasSetInitialTextRef.current = true;
+                            if (subtitlePreference) saveSubtitlePreference('off');
+                            else cacheStorage.setString('lastTextTrack', '');
                             setShowSettings(false);
                           }}
                         />
@@ -4434,6 +4510,8 @@ const Player = ({route}: Props): React.JSX.Element => {
                             <PlayerMenuRow title={languageLabel(saved.language, 'Unknown')} detail={`${saved.title} · Saved`}
                               icon="subtitles" accentColor={primary} onTVFocus={() => setSettingsCloseFocused(false)}
                               onPress={() => {
+                                hasSetInitialTextRef.current = true;
+                                if (subtitlePreference) saveSubtitlePreference(subtitleLanguagePreference(saved.language));
                                 setSelectedTextTrack({type: SelectedTrackType.TITLE, value: savedSubtitleLabel(saved.id)});
                                 setShowSettings(false);
                               }} />
@@ -4543,10 +4621,9 @@ const Player = ({route}: Props): React.JSX.Element => {
                             value: String(track.index),
                           });
                           setSelectedTextTrackIndex(track.index);
-                          cacheStorage.setString(
-                            'lastTextTrack',
-                            track.language || '',
-                          );
+                          hasSetInitialTextRef.current = true;
+                          if (subtitlePreference) saveSubtitlePreference(subtitleLanguagePreference(saved?.language || track.language));
+                          else cacheStorage.setString('lastTextTrack', track.language || '');
                           setShowSettings(false);
                         }}
                       />
@@ -4557,6 +4634,8 @@ const Player = ({route}: Props): React.JSX.Element => {
 
                 {/* Server Tab */}
                 {activeTab === 'server' && (
+                  <>
+                  {Platform.OS === 'ios' && <PlayerMenuRow title="Playback details" icon="info" accentColor={primary} onPress={showPlaybackDetails} />}
                   <PlayerSourceMenu
                     streams={streamData}
                     selectedUrl={selectedStream.link}
@@ -4574,6 +4653,7 @@ const Player = ({route}: Props): React.JSX.Element => {
                     onSelectLocal={handleSelectLocalVideo}
                     onTVFocus={handleSettingsMenuFocus}
                   />
+                  </>
                 )}
 
                 {/* Speed Tab */}
@@ -4803,6 +4883,8 @@ const Player = ({route}: Props): React.JSX.Element => {
       {!isRemoteActive && playbackError && !showPlayerSettings ? (
         <PlayerErrorOverlay
           error={playbackError}
+          getReport={Platform.OS === 'ios' ? report : undefined}
+          onShareReport={Platform.OS === 'ios' ? () => shareReport(report()) : undefined}
           primaryColor={primary}
           hasNextServer={hasNextServer}
           nextServerTitle={currentStreamIndex >= 0 && selectedStream.type !== 'local' ? recoveryLabels[currentStreamIndex + 1]?.title : undefined}
