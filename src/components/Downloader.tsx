@@ -1,7 +1,8 @@
 import {openExternalApp as launchDownloadApp, usesExternalApp} from '../lib/externalApps';
 import React, { useEffect, useState } from 'react';
-import {View, TouchableOpacity, Pressable, UIManager, findNodeHandle} from 'react-native';
+import {Platform, View, TouchableOpacity, Pressable, UIManager, findNodeHandle} from 'react-native';
 import {Toast} from '../platform/feedback';
+import {isTorrentStream} from '../lib/torrentStream';
 import { ifExists } from '../lib/file/ifExists';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import Octicons from '@expo/vector-icons/Octicons';
@@ -125,6 +126,7 @@ const DownloadProgress = ({
 };
 
 type PendingDownload = {
+  downloadConnections?: number;
   downloadId: string;
   title: string;
   showName?: string;
@@ -237,9 +239,11 @@ const DownloadComponent = ({
     string | boolean
   >(false);
   const [downloadModal, setDownloadModal] = useState(false);
+  const [quickPreview, setQuickPreview] = useState<Stream | null>(null);
   const downloadButtonRef = React.useRef<View>(null);
   const setDownloadModalWithFocus = (visible: boolean) => {
     setDownloadModal(visible);
+    if (!visible) setQuickPreview(null);
     if (!visible && isTV) {
       setTimeout(() => {
         const handle = findNodeHandle(downloadButtonRef.current);
@@ -256,6 +260,17 @@ const DownloadComponent = ({
     useState<PendingDownload | null>(null);
   const [locationDialogVisible, setLocationDialogVisible] = useState(false);
   const [selectingLocation, setSelectingLocation] = useState(false);
+
+  // On iOS, UIKit drops presenting a second Modal while the bottom-sheet Modal is still dismissing.
+  useEffect(() => {
+    if (!pendingDownload || downloadModal || locationDialogVisible) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setLocationDialogVisible(true);
+    }, Platform.OS === 'ios' ? 120 : 0);
+    return () => clearTimeout(timer);
+  }, [downloadModal, locationDialogVisible, pendingDownload]);
 
   const isVideoActive = Boolean(
     videoDownload && CURRENT_DOWNLOAD_STATUSES.has(videoDownload.status),
@@ -295,7 +310,6 @@ const DownloadComponent = ({
       return;
     }
     setPendingDownload(request);
-    setLocationDialogVisible(true);
   };
 
   const selectLocationAndContinue = async () => {
@@ -436,7 +450,7 @@ const DownloadComponent = ({
     );
   };
 
-  const downloadSingleVideoStream = async (server: Stream) => {
+  const downloadSingleVideoStream = async (server: Stream, downloadConnections?: number) => {
     const resolvedSkip =
       server.skip && server.skip.length > 0
         ? server.skip
@@ -450,6 +464,7 @@ const DownloadComponent = ({
 
     await startDownloadWithLocation({
       downloadId: targetDownloadId,
+      downloadConnections,
       title: title,
       showName,
       episodeName,
@@ -479,8 +494,8 @@ const DownloadComponent = ({
     });
   };
 
-  const downloadQuickStream = async (server: Stream) => {
-    await downloadSingleVideoStream(server);
+  const downloadQuickStream = async (server: Stream, connections?: number) => {
+    await downloadSingleVideoStream(server, connections);
 
     if (server.subtitles && server.subtitles.length > 0) {
       const sub = server.subtitles[0];
@@ -509,6 +524,15 @@ const DownloadComponent = ({
     }
   };
 
+  const selectQuickStream = async (server: Stream) => {
+    if (Platform.OS === 'ios' && !isTV) {
+      setQuickPreview(server);
+      setDownloadModal(true);
+    } else {
+      await downloadQuickStream(server);
+    }
+  };
+
   const fetchAndOpenSheet = async (isLongPress = false) => {
     const isAlwaysExternal =
       usesExternalApp('downloader');
@@ -523,12 +547,15 @@ const DownloadComponent = ({
       setDownloadModal(true);
     }
 
-    if (shouldUseQuickDownload && servers.length > 0 && !serverLoading) {
-      downloadQuickStream(servers[0]);
+    const cachedQuickStream = Platform.OS === 'ios'
+      ? servers.find(stream => !isTorrentStream(stream))
+      : servers[0];
+    if (shouldUseQuickDownload && cachedQuickStream && !serverLoading) {
+      await selectQuickStream(cachedQuickStream);
       return;
     }
 
-    if (serverLoading || (!isLongPress && servers.length > 0)) {
+    if (serverLoading || (!shouldUseQuickDownload && !isLongPress && servers.length > 0)) {
       return;
     }
 
@@ -542,7 +569,9 @@ const DownloadComponent = ({
         providerValue: providerValue || provider.value,
         isDownload: true,
       });
-      const validServers = availableServers || [];
+      const validServers = Platform.OS === 'ios' && shouldUseQuickDownload
+        ? (availableServers || []).filter(stream => !isTorrentStream(stream))
+        : availableServers || [];
       setServers(validServers);
       if (validServers.length === 0) {
         setServerError('No downloadable streams found');
@@ -550,7 +579,7 @@ const DownloadComponent = ({
           setDownloadModal(true);
         }
       } else if (shouldUseQuickDownload) {
-        await downloadQuickStream(validServers[0]);
+        await selectQuickStream(validServers[0]);
       }
     } catch (error: any) {
       console.error('Error fetching servers:', error);
@@ -737,6 +766,7 @@ const DownloadComponent = ({
         setModal={setDownloadModalWithFocus}
         showModal={downloadModal}
         data={servers}
+        initialPreview={quickPreview}
         loading={serverLoading}
         error={serverError}
         title=""
@@ -747,8 +777,21 @@ const DownloadComponent = ({
         isSubDownloaded={isSubDownloaded}
         onDeleteSub={deleteSubtitleDownload}
         subtitleSearchQuery={imdbId || showName || title}
-        onPressVideo={(server: Stream) => {
-          downloadSingleVideoStream(server);
+        onPressVideo={(server: Stream, connections?: number) => {
+          const isQuick =
+            quickPreview !== null &&
+            (server === quickPreview ||
+              (server.link === quickPreview.link &&
+                server.server === quickPreview.server));
+          const action = isQuick
+            ? downloadQuickStream(server, connections)
+            : downloadSingleVideoStream(server, connections);
+          action.catch(err => {
+            Toast.show(
+              err instanceof Error ? err.message : 'Unable to start download',
+              Toast.LONG,
+            );
+          });
         }}
         onPressExternalVideo={(server: Stream) => {
           openExternalApp(server.link, server.type, server.headers);
@@ -774,6 +817,13 @@ const DownloadComponent = ({
             fileName: createSubtitleFileName(fileName, sub.title),
             fileType: sub.type === 'text/vtt' ? 'vtt' : 'srt',
             deleteDownload: () => deleteSubtitleDownload(sub.title),
+          }).catch(err => {
+            Toast.show(
+              err instanceof Error
+                ? err.message
+                : 'Unable to start subtitle download',
+              Toast.LONG,
+            );
           });
         }}
         onPressExternalSubs={(sub: { link: string; type: string; title: string }) => {

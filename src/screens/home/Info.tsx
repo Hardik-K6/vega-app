@@ -1,3 +1,6 @@
+import Animated, {useAnimatedStyle, useSharedValue} from 'react-native-reanimated';
+import SoftTopBlur from '../../components/ui/SoftTopBlur';
+import {useSafeAreaInsets as useInfoInsets} from 'react-native-safe-area-context';
 import {isExcludedQuality} from '../../lib/streamQuality';
 import {useFocusEffect, useIsFocused, useNavigation} from '@react-navigation/native';
 import {
@@ -6,7 +9,7 @@ import {
 } from '@react-navigation/native-stack';
 import {StatusBar} from 'expo-status-bar';
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {BackHandler, FlatList, Image, Linking, RefreshControl, UIManager, View, findNodeHandle} from 'react-native';
+import {Platform, BackHandler, FlatList, Image, Linking, RefreshControl, UIManager, View, findNodeHandle} from 'react-native';
 import {Toast} from '../../platform/feedback';
 import ReactNativeHapticFeedback from 'react-native-haptic-feedback';
 import {HomeStackParamList, RootStackParamList, TabStackParamList} from '../../App';
@@ -133,7 +136,11 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
   const lastRefreshTokenRef = useRef<number | undefined>(undefined);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isAtTop, setIsAtTop] = useState(true);
+  const iosPhone = Platform.OS === 'ios' && !isTV;
+  const {top: statusInset} = useInfoInsets();
   const [statusBarScrimVisible, setStatusBarScrimVisible] = useState(false);
+  const statusUnderlap = useSharedValue(0);
+  const statusBlurStyle = useAnimatedStyle(() => ({opacity: statusUnderlap.value}));
   const dynamicInfoAccentEnabled = settingsStorage.isDynamicInfoAccentEnabled();
   const {accent: imageAccent, ready: initialAccentReady} = useInfoAccent({
     poster: route.params.poster,
@@ -231,9 +238,13 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
 
   const handleScroll = useCallback((event: any) => {
     const offsetY = event.nativeEvent?.contentOffset?.y ?? 0;
-    setStatusBarScrimVisible(offsetY > 12);
+    if (iosPhone) {
+      statusUnderlap.value = Math.max(0, Math.min(offsetY / 36, 1));
+    } else {
+      setStatusBarScrimVisible(offsetY > 12);
+    }
     setIsAtTop(offsetY <= 0);
-  }, []);
+  }, [iosPhone, statusUnderlap]);
 
   const toggleLibrary = useCallback(() => {
     if (settingsStorage.isHapticFeedbackEnabled()) {
@@ -436,11 +447,11 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
               />
             ) : null}
           </View>
-          <StatusBarScrim visible={statusBarScrimVisible} />
           <StatusBar style="light" />
           <TVFocusGuide autoFocus={true} trapFocusDown={true} trapFocusRight={true} style={{flex: 1}}>
           <ScreenOverlayHost>
           <FlatList
+            contentInsetAdjustmentBehavior="never"
             style={{backgroundColor: 'transparent'}}
             data={[]}
             keyExtractor={(_, index) => String(index)}
@@ -545,6 +556,13 @@ export default function Info({route, navigation}: Props): React.JSX.Element {
           />
           </ScreenOverlayHost>
           </TVFocusGuide>
+          {iosPhone ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[{position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1000}, statusBlurStyle]}>
+              <SoftTopBlur solidHeight={Math.max(0, statusInset - 4)} featherHeight={24} />
+            </Animated.View>
+          ) : <StatusBarScrim visible={statusBarScrimVisible} />}
           <InfoStoryModal
             fallbackBackdrop={backgroundImage}
             fallbackOverview={synopsis}

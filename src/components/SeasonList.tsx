@@ -8,7 +8,7 @@ import React, {
   useEffect,
   useRef,
 } from 'react';
-import {View, TouchableOpacity, FlatList, ScrollView, BackHandler, findNodeHandle, UIManager, AppState} from 'react-native';
+import {View, TouchableOpacity, Pressable, FlatList, ScrollView, BackHandler, findNodeHandle, UIManager, AppState} from 'react-native';
 import {Toast} from '../platform/feedback';
 import {NativeStackNavigationProp} from '@react-navigation/native-stack';
 import {useFocusEffect, useNavigation} from '@react-navigation/native';
@@ -31,7 +31,8 @@ import {ifExists} from '../lib/file/ifExists';
 import {isTV} from '../lib/tv';
 import {useEpisodes, useStreamData} from '../lib/hooks/useEpisodes';
 import EpisodeListSkeleton from './EpisodeListSkeleton';
-import DropdownField from './ui/DropdownField';
+import SeasonTabs from './season/SeasonTabs';
+import FullNamePickerModal, {extractStreamBadges} from './season/FullNamePickerModal';
 import {
   createDesktopCompatibleFileName,
   createEpisodeDownloadId,
@@ -385,9 +386,23 @@ const ServerRowItem = ({
   onPress: () => void;
 }) => {
   const [tvFocused, setTvFocused] = useState(false);
+  const colors = useM3Colors();
   const focusBorderColor = useTVFocusBorderColor();
   const {quality, tags} = splitStreamTags(item);
-  const chips = [...(quality ? [quality] : []), ...(tags || [])];
+  const subtitleCount = Array.isArray(item.subtitles)
+    ? item.subtitles.length
+    : 0;
+  const metaParts = [
+    item.type ? item.type.toUpperCase() : undefined,
+    subtitleCount > 0
+      ? `${subtitleCount} ${subtitleCount === 1 ? 'subtitle' : 'subtitles'}`
+      : undefined,
+    item.drm?.type ? item.drm.type.toUpperCase() : undefined,
+  ].filter(Boolean);
+  const extraTags = [
+    ...(tags || []),
+    ...(subtitleCount > 0 ? [`CC ${subtitleCount}`] : []),
+  ];
   return (
     <TVFocusable
       key={`server-${index}-${item.server}`}
@@ -412,17 +427,33 @@ const ServerRowItem = ({
       }}
       onPress={onPress}>
       <View style={{flex: 1, minWidth: 0}}>
-        <Text
-          className="text-lg capitalize font-bold"
-          style={{color: CONTROL_TEXT}}>
-          {item.server || `Server ${index + 1}`}
-        </Text>
-        <Text className="text-xs" style={{color: CONTROL_TEXT_MUTED}}>
-          {item.type ? `Format: ${item.type.toUpperCase()}` : ''}
-        </Text>
-        {chips.length > 0 && (
-          <View className="mt-1 flex-row flex-wrap items-center gap-1.5">
-            {chips.map((tag, tagIndex) => (
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            className="text-base capitalize font-bold flex-1"
+            numberOfLines={1}
+            style={{color: CONTROL_TEXT}}>
+            {item.server || `Server ${index + 1}`}
+          </Text>
+          {quality ? (
+            <View
+              className="rounded-md px-2 py-0.5"
+              style={{backgroundColor: colors.primary}}>
+              <Text
+                className="text-[10px] font-bold uppercase tracking-wider"
+                style={{color: colors.onPrimary}}>
+                {quality}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        {metaParts.length > 0 ? (
+          <Text className="text-xs mt-0.5" style={{color: CONTROL_TEXT_MUTED}}>
+            {metaParts.join(' • ')}
+          </Text>
+        ) : null}
+        {extraTags.length > 0 && (
+          <View className="mt-1.5 flex-row flex-wrap items-center gap-1.5">
+            {extraTags.map((tag, tagIndex) => (
               <View
                 key={`tag-${tagIndex}`}
                 className="rounded-md px-2 py-0.5"
@@ -565,6 +596,8 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
 
   // UI state
   const [vlcLoading, setVlcLoading] = useState<boolean>(false);
+  const [showStreamsModal, setShowStreamsModal] = useState<boolean>(false);
+  const [selectedMovieStreamLink, setSelectedMovieStreamLink] = useState<string | null>(null);
   const [stickyMenu, setStickyMenu] = useState<StickyMenuState>({
     active: false,
   });
@@ -630,13 +663,75 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
         : [],
     [episodeList, activeSeason.title, manualMetadata],
   );
-  const validDirectLinks = useMemo(
+  const isMovie = type === 'movie';
+  const canFlattenMovieStreams = useMemo(
     () =>
-      Array.isArray(activeSeason?.directLinks)
-        ? activeSeason.directLinks.filter(link => link && link.title && link.link).map(episode => applyProviderEpisodeMetadata(episode, activeSeason.title, manualMetadata))
-        : [],
-    [activeSeason.directLinks, activeSeason.title, manualMetadata],
+      isMovie &&
+      LinkList.length > 1 &&
+      LinkList.every(
+        item =>
+          Array.isArray(item.directLinks) &&
+          item.directLinks.length > 0 &&
+          !item.episodesLink,
+      ),
+    [isMovie, LinkList],
   );
+  const validDirectLinks = useMemo(() => {
+    if (canFlattenMovieStreams) {
+      return LinkList.flatMap(linkItem => {
+        if (!Array.isArray(linkItem.directLinks)) return [];
+        const groupTitle = linkItem.title?.trim() || '';
+        const genericTitles = new Set([
+          'play',
+          'movie',
+          'watch',
+          'stream',
+          'direct',
+          'direct link',
+        ]);
+        return linkItem.directLinks
+          .filter(link => link && link.title && link.link)
+          .map(episode => {
+            const rawTitle = episode.title.trim();
+            const isGeneric =
+              genericTitles.has(rawTitle.toLowerCase()) ||
+              rawTitle.toLowerCase() === metaTitle.trim().toLowerCase();
+            const enrichedTitle =
+              groupTitle && groupTitle.toLowerCase() !== 'default'
+                ? isGeneric
+                  ? groupTitle
+                  : rawTitle.toLowerCase().includes(groupTitle.toLowerCase())
+                    ? rawTitle
+                    : `${groupTitle} • ${rawTitle}`
+                : rawTitle;
+            const withMeta = applyProviderEpisodeMetadata(
+              {...episode, title: enrichedTitle},
+              groupTitle || activeSeason.title,
+              manualMetadata,
+            );
+            return {...withMeta, parentSeasonTitle: groupTitle};
+          });
+      });
+    }
+    return Array.isArray(activeSeason?.directLinks)
+      ? activeSeason.directLinks
+          .filter(link => link && link.title && link.link)
+          .map(episode =>
+            applyProviderEpisodeMetadata(
+              episode,
+              activeSeason.title,
+              manualMetadata,
+            ),
+          )
+      : [];
+  }, [
+    canFlattenMovieStreams,
+    LinkList,
+    metaTitle,
+    activeSeason.directLinks,
+    activeSeason.title,
+    manualMetadata,
+  ]);
   const chronologicalEpisodes = useMemo(
     () => toChronologicalEpisodes(validEpisodes, activeSeason?.title),
     [validEpisodes, activeSeason?.title],
@@ -1106,13 +1201,20 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
         !(
           Array.isArray(episodeList) &&
           episodeList.some(item => item.link === link)
-        ) && Array.isArray(activeSeason.directLinks);
-      const sourceList = isDirect ? activeSeason.directLinks : episodeList;
+        ) &&
+        (canFlattenMovieStreams || Array.isArray(activeSeason.directLinks));
+      const sourceList = isDirect
+        ? canFlattenMovieStreams
+          ? validDirectLinks
+          : activeSeason.directLinks
+        : episodeList;
       const downloadIndex = getOriginalLinkIndex(sourceList, link, linkIndex);
       const isSingleMovie =
         isDirect &&
         playbackType === 'movie' &&
-        (activeSeason.directLinks?.length || 0) <= 1;
+        (canFlattenMovieStreams
+          ? validDirectLinks.length <= 1
+          : (activeSeason.directLinks?.length || 0) <= 1);
       const downloadId = createEpisodeDownloadId({
         baseTitle: metaTitle,
         groupTitle: seasonTitle,
@@ -1166,6 +1268,8 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
       navigation,
       lastPlayedKey,
       episodeList,
+      canFlattenMovieStreams,
+      validDirectLinks,
       activeSeason.directLinks,
     ],
   );
@@ -1498,17 +1602,27 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
         return null; // Skip rendering if item is invalid
       }
 
-      const downloadIndex = getOriginalLinkIndex(
-        activeSeason.directLinks,
-        item.link,
-        index,
-      );
+      const itemSeasonTitle =
+        (item as {parentSeasonTitle?: string}).parentSeasonTitle ||
+        activeSeason.title;
+      const downloadIndex = canFlattenMovieStreams
+        ? Math.max(
+            0,
+            validDirectLinks.findIndex(link => link.link === item.link),
+          )
+        : getOriginalLinkIndex(
+            activeSeason.directLinks,
+            item.link,
+            index,
+          );
       const isSingleMovie =
         type === 'movie' &&
-        (!activeSeason?.directLinks || activeSeason.directLinks.length <= 1);
+        (canFlattenMovieStreams
+          ? validDirectLinks.length <= 1
+          : !activeSeason?.directLinks || activeSeason.directLinks.length <= 1);
       const downloadId = createEpisodeDownloadId({
         baseTitle: metaTitle,
-        groupTitle: activeSeason.title,
+        groupTitle: itemSeasonTitle,
         itemIndex: downloadIndex,
         episodeName: item.title,
         link: item.link,
@@ -1530,7 +1644,10 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
           ),
           type,
           primaryTitle: metaTitle,
-          seasonTitle: activeSeason?.title || '',
+          seasonTitle:
+            (item as {parentSeasonTitle?: string}).parentSeasonTitle ||
+            activeSeason?.title ||
+            '',
           episodeData: playableDirectLinks,
         });
       };
@@ -1604,7 +1721,7 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
               type={type}
               mediaType={type === 'movie' ? 'movie' : 'series'}
               showName={metaTitle}
-              seasonTitle={activeSeason.title}
+              seasonTitle={itemSeasonTitle}
               episodeName={item.title}
               imdbId={imdbId}
               poster={poster.poster}
@@ -1624,8 +1741,10 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
               }
               fileName={
                 type !== 'movie' ||
-                (activeSeason?.directLinks &&
-                  activeSeason.directLinks.length > 1)
+                (canFlattenMovieStreams
+                  ? validDirectLinks.length > 1
+                  : activeSeason?.directLinks &&
+                    activeSeason.directLinks.length > 1)
                   ? createDesktopCompatibleFileName(
                       `${metaTitle} ${item.title}`,
                       'series',
@@ -1646,6 +1765,8 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
       activeSeason.title,
       activeSeason.directLinks,
       activeSeason.quickDownload,
+      canFlattenMovieStreams,
+      validDirectLinks,
       playableDirectLinks,
       onLongPressHandler,
       primary,
@@ -1860,21 +1981,39 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
     playLink,
   ]);
 
-  // Show loading skeleton while episodes are loading
+  const useMovieStreamsButton = isMovie && validDirectLinks.length > 1;
+  const movieStreamOptions = useMemo(
+    () =>
+      validDirectLinks.map((item, idx) => {
+        const fullTitle = item.title?.trim() || `Stream ${idx + 1}`;
+        return {
+          key: `${item.link}-${idx}`,
+          fullTitle,
+          badges: extractStreamBadges(fullTitle),
+          selected: selectedMovieStreamLink
+            ? item.link === selectedMovieStreamLink
+            : idx === 0,
+          actionLabel: 'Play ›',
+        };
+      }),
+    [validDirectLinks, selectedMovieStreamLink],
+  );
+  const selectedMovieStream = useMemo(
+    () =>
+      validDirectLinks.find(item => item.link === selectedMovieStreamLink) ||
+      validDirectLinks[0],
+    [validDirectLinks, selectedMovieStreamLink],
+  );
   if (episodeLoading) {
     return (
       <View>
-        {LinkList.length > 1 && (
-          <DropdownField
-            options={LinkList}
-            value={activeSeason}
-            placeholder="Select Season"
-            getKey={item =>
-              item.episodesLink || item.directLinks?.[0]?.link || item.title
-            }
-            getLabel={item => item.title || 'Unknown'}
-            onChange={handleSeasonChange}
-            showFullOptionLabels
+        {LinkList.length > 1 && (!isMovie || !canFlattenMovieStreams) && (
+          <SeasonTabs
+            items={LinkList}
+            activeItem={activeSeason}
+            onSelect={handleSeasonChange}
+            label={isMovie ? 'Streams' : 'Seasons'}
+            focusBorderColor={focusBorderColor}
           />
         )}
 
@@ -1915,24 +2054,121 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
           />
         )}
 
-        {/* Season Selector */}
-        <DropdownField
-          options={LinkList}
-          value={activeSeason}
-          placeholder="Select Season"
-          getKey={item =>
-            item.episodesLink || item.directLinks?.[0]?.link || item.title
-          }
-          getLabel={item => item.title || 'Unknown'}
-          onChange={handleSeasonChange}
-          showFullOptionLabels
-          style={{marginBottom: 8}}
-        />
+        {/* Seasons Tab (Series) or Tappable Streams Button / Source Tabs (Movies) */}
+        {!isMovie ? (
+          <SeasonTabs
+            items={LinkList}
+            activeItem={activeSeason}
+            onSelect={handleSeasonChange}
+            label="Seasons"
+            focusBorderColor={focusBorderColor}
+          />
+        ) : !canFlattenMovieStreams && LinkList.length > 1 ? (
+          <SeasonTabs
+            items={LinkList}
+            activeItem={activeSeason}
+            onSelect={handleSeasonChange}
+            label="Streams"
+            focusBorderColor={focusBorderColor}
+          />
+        ) : useMovieStreamsButton ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose stream"
+            onPress={() => setShowStreamsModal(true)}>
+            {({pressed}) => (
+              <View
+                style={{
+                  marginBottom: 10,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: colors.outlineVariant,
+                  backgroundColor: pressed
+                    ? colors.surfaceContainerHigh
+                    : colors.surfaceContainer,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                }}>
+                <View style={{flex: 1, minWidth: 0, gap: 3}}>
+                  <View style={{flexDirection: 'row', alignItems: 'center', gap: 8}}>
+                    <Text
+                      role="titleSmall"
+                      style={{color: colors.onSurface, fontWeight: '700'}}>
+                      Streams
+                    </Text>
+                    <View
+                      style={{
+                        paddingHorizontal: 8,
+                        paddingVertical: 2,
+                        borderRadius: 999,
+                        backgroundColor: colors.surfaceContainerHigh,
+                        borderWidth: 1,
+                        borderColor: colors.outlineVariant,
+                      }}>
+                      <Text
+                        role="labelSmall"
+                        style={{color: colors.onSurfaceVariant, fontWeight: '600'}}>
+                        {validDirectLinks.length} available
+                      </Text>
+                    </View>
+                  </View>
+                  <Text
+                    role="bodySmall"
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    style={{color: colors.onSurfaceVariant}}>
+                    {selectedMovieStream?.title ||
+                      'Tap to view full stream names & pick a source'}
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: colors.surfaceContainerHigh,
+                    borderWidth: 1,
+                    borderColor: colors.outlineVariant,
+                    flexShrink: 0,
+                  }}>
+                  <Text
+                    role="labelMedium"
+                    style={{color: colors.onSurface, fontWeight: '600'}}>
+                    Choose ›
+                  </Text>
+                </View>
+              </View>
+            )}
+          </Pressable>
+        ) : (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              marginBottom: 8,
+            }}>
+            <Text
+              role="titleSmall"
+              style={{
+                color: colors.onSurface,
+                fontWeight: '700',
+                letterSpacing: 0.2,
+              }}>
+              Streams
+            </Text>
+          </View>
+        )}
 
         {/* Search and Sort Controls */}
-        {(episodeList.length > 2 ||
-          (activeSeason?.directLinks && activeSeason.directLinks?.length > 2) ||
-          searchText) && (
+        {!useMovieStreamsButton &&
+          (episodeList.length > 2 ||
+            validDirectLinks.length > 2 ||
+            searchText) && (
           <SeasonSearchSortBar
             searchText={searchText}
             setSearchText={setSearchText}
@@ -1980,7 +2216,7 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
         )}
 
         {/* Direct Links List */}
-        {filteredAndSortedDirectLinks.length > 0 && (
+        {!useMovieStreamsButton && filteredAndSortedDirectLinks.length > 0 && (
           <View className="w-full mt-2">
             <FlatList
               data={filteredAndSortedDirectLinks}
@@ -1991,6 +2227,21 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
               windowSize={10}
               removeClippedSubviews={!isTV}
             />
+          </View>
+        )}
+
+        {/* Selected Movie Stream Card (Play + Download) */}
+        {useMovieStreamsButton && selectedMovieStream && (
+          <View className="w-full mt-1">
+            {renderDirectLinkItem({
+              item: selectedMovieStream,
+              index: Math.max(
+                0,
+                validDirectLinks.findIndex(
+                  item => item.link === selectedMovieStream.link,
+                ),
+              ),
+            })}
           </View>
         )}
 
@@ -2019,6 +2270,33 @@ const SeasonListContent: React.FC<SeasonListProps> = ({
           </Text>
         </View>
       )}
+
+      <FullNamePickerModal
+        visible={showStreamsModal}
+        title="Available Streams"
+        options={movieStreamOptions}
+        focusBorderColor={focusBorderColor}
+        onSelect={(_, index) => {
+          const picked = validDirectLinks[index];
+          setShowStreamsModal(false);
+          if (!picked) return;
+          setSelectedMovieStreamLink(picked.link);
+          playHandler({
+            linkIndex: Math.max(
+              0,
+              playableDirectLinks.findIndex(item => item.link === picked.link),
+            ),
+            type,
+            primaryTitle: metaTitle,
+            seasonTitle:
+              (picked as {parentSeasonTitle?: string}).parentSeasonTitle ||
+              activeSeason?.title ||
+              '',
+            episodeData: playableDirectLinks,
+          });
+        }}
+        onClose={() => setShowStreamsModal(false)}
+      />
 
       <EpisodeDetailsDialog
         visible={episodeDetails !== null}
